@@ -300,9 +300,11 @@ def main():
     parser.add_argument("--token", type=str, help="HuggingFace访问Token")
     
     # 为每个模型添加单独的下载选项
+    # 评审 2567603 高危：注册用 "-"、读取用 "_"，含连字符模型名
+    # （F5-TTS/GPT-SoVITS/Qwen3-TTS）的单下载命令静默失效——统一归一化。
     for name in MODEL_DOWNLOAD_CONFIG.keys():
-        arg_name = "--" + name.lower().replace(" ", "-").replace(".", "")
-        parser.add_argument(arg_name, action="store_true", help=f"下载 {name}")
+        arg_name = name.lower().replace(" ", "_").replace("-", "_").replace(".", "")
+        parser.add_argument("--" + arg_name, action="store_true", help=f"下载 {name}")
     
     args = parser.parse_args()
     

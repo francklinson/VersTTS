@@ -5,6 +5,7 @@ OpenVoice 路由
 
 import time
 import os
+from datetime import datetime
 import torch
 import numpy as np
 import soundfile as sf
@@ -26,6 +27,7 @@ async def tts_openvoice(
         text: str = Form(...),
         style: str = Form("default"),
         speed: float = Form(1.0),
+        tau: float = Form(0.3, description="音色转换强度(0-1，越大越接近参考音色)"),
         speaker: str = Form("default"),
         prompt_wav: Optional[UploadFile] = File(None),
         clone_speaker_id: Optional[str] = Form(None),
@@ -34,6 +36,11 @@ async def tts_openvoice(
     """OpenVoice语音合成"""
     start_time = time.time()
     client_ip = request.client.host if request.client else "unknown"
+
+    # tau（音色转换强度）取值范围 0-1，透传前校验并自动矫正，避免负数或 >1 产生不可预期结果
+    if not (0.0 <= tau <= 1.0):
+        system_logger.warning(f"【OpenVoice】tau={tau} 超出范围(0,1)，已自动矫正")
+        tau = max(0.0, min(1.0, tau))
 
     try:
         OperationLogger.log_api_request("/tts/openvoice", "POST", {
@@ -65,7 +72,8 @@ async def tts_openvoice(
             if not ref_path or not os.path.exists(ref_path):
                 raise HTTPException(status_code=404, detail="说话人音频文件不存在")
         elif prompt_wav:
-            from datetime import datetime
+            # 评审 2567603 高危：局部导入导致 clone/默认音色分支（不走本分支）
+            # 在下方 datetime.now() 处 NameError → 500。模块顶部已导入。
             ref_path = f"uploads/openvoice_ref_{datetime.now().strftime('%Y%m%d_%H%M%S_%f')}.wav"
             with open(ref_path, "wb") as f:
                 f.write(await prompt_wav.read())
@@ -97,7 +105,8 @@ async def tts_openvoice(
             src_se=source_se.get("zh", source_se.get("en")),
             tgt_se=target_se,
             output_path=save_path,
-            message=encode_message
+            message=encode_message,
+            tau=tau
         )
 
         # 清理临时文件
@@ -115,6 +124,11 @@ async def tts_openvoice(
 
         # 读取生成的音频
         audio_data, sr = sf.read(save_path)
+        # 评审 2567603 #99：中间文件读入后清理，不在 OUTPUTS_DIR 持续累积
+        try:
+            os.remove(save_path)
+        except OSError:
+            pass
         audio_path = save_temp_audio(audio_data, sr, prefix="openvoice", text=text)
 
         total_duration = time.time() - start_time

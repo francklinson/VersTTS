@@ -5,11 +5,11 @@ OmniVoice 路由
 """
 
 import time
+import asyncio
 import os
 import re
 import requests
 import soundfile as sf
-from datetime import datetime
 from fastapi import APIRouter, Form, Request, HTTPException
 from typing import Optional
 
@@ -17,6 +17,7 @@ from backend.logger_config import OperationLogger, system_logger
 from backend.models import TTSResponse
 from backend.services import get_speaker_by_id
 from backend.core import audio_to_base64
+from backend.core.audio_utils import build_meaningful_filename
 from backend.config import OUTPUTS_DIR, OMNIVOICE_HOST, OMNIVOICE_PORT
 
 router = APIRouter()
@@ -149,11 +150,11 @@ async def tts_omnivoice(
 
         # 检查独立服务状态
         system_logger.info(f"【OmniVoice】检查独立服务状态...")
-        if not _check_omnivoice_service():
+        if not await asyncio.to_thread(_check_omnivoice_service):
             system_logger.error(f"【OmniVoice】独立服务未运行")
             raise HTTPException(
                 status_code=503,
-                detail="OmniVoice 独立服务未运行。请执行: nohup python omnivoice_service.py > logs/omnivoice_service.log 2>&1 &"
+                detail="OmniVoice 独立服务未运行。请执行: nohup python services/omnivoice_service.py > logs/omnivoice_service.log 2>&1 &"
             )
         system_logger.info(f"【OmniVoice】独立服务运行正常")
         
@@ -250,7 +251,7 @@ async def tts_omnivoice(
             system_logger.info(f"【OmniVoice】Voice Design参数: {actual_voice_design}")
 
         service_start = time.time()
-        response = requests.post(OMNIVOICE_SERVICE_URL, data=data, timeout=120)
+        response = await asyncio.to_thread(requests.post, OMNIVOICE_SERVICE_URL, data=data, timeout=120)
         service_duration = time.time() - service_start
         system_logger.info(f"【OmniVoice】独立服务响应 | 状态码: {response.status_code} | 耗时: {service_duration:.3f}s")
 
@@ -271,10 +272,15 @@ async def tts_omnivoice(
             system_logger.error(f"【OmniVoice】音频文件未生成: {audio_path}")
             raise HTTPException(status_code=500, detail="OmniVoice 音频文件未生成")
 
-        # 保存音频到 outputs 目录
+        # 保存音频到 outputs 目录（统一命名规则：model_mode_instruct_speaker_text_HHMMSS）
         system_logger.info(f"【OmniVoice】保存音频文件...")
-        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-        output_path = os.path.join(OUTPUTS_DIR, f"omnivoice_{timestamp}.wav")
+        _spk_name = speaker.get('name') if speaker else None
+        # voice_design 模式把音色设计描述作为指令段写入文件名
+        _instruct = actual_voice_design if (mode == "voice_design" and actual_voice_design) else None
+        _filename = build_meaningful_filename(
+            "omnivoice", mode, text, speaker_name=_spk_name, instruct_prompt=_instruct
+        )
+        output_path = os.path.join(OUTPUTS_DIR, _filename)
         save_start = time.time()
         audio_data, sample_rate = sf.read(audio_path)
         sf.write(output_path, audio_data, samplerate=sample_rate)

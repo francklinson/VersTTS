@@ -9,6 +9,7 @@ from .lifespan import lifespan
 from .memory_utils import (
     cleanup_memory,
     get_gpu_memory_info,
+    get_gpu_hardware_info,
     log_gpu_memory_usage,
     release_tensor,
     GPUMemoryTracker,
@@ -34,6 +35,7 @@ __all__ = [
     'lifespan',
     'cleanup_memory',
     'get_gpu_memory_info',
+    'get_gpu_hardware_info',
     'log_gpu_memory_usage',
     'release_tensor',
     'GPUMemoryTracker',

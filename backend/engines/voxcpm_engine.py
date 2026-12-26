@@ -13,6 +13,7 @@ from fastapi import HTTPException
 from backend.logger_config import OperationLogger, system_logger
 from backend.config import models, ALGORITHM_PATHS, MODEL_PATHS
 from backend.core.model_manager import model_manager
+from backend.core.gpu_allocator import get_engine_local_index, get_engine_physical_gpu
 
 
 def get_voxcpm_model():
@@ -33,6 +34,12 @@ def get_voxcpm_model():
         from voxcpm import VoxCPM
 
         model_path = os.path.join(MODEL_PATHS['voxcpm'], "VoxCPM2")
+
+        # 多卡分配：从 gpu_allocator 取本地卡索引（cuda:N）
+        local_gpu = get_engine_local_index(key)
+        physical_gpu = get_engine_physical_gpu(key)
+        device = f"cuda:{local_gpu}" if torch.cuda.is_available() else "cpu"
+        system_logger.info(f"【模型加载】VoxCPM 使用设备 {device}（物理卡 {physical_gpu}）")
         
         # 检查是否离线模式
         is_offline = os.environ.get('TRANSFORMERS_OFFLINE') == '1' or os.environ.get('HF_HUB_OFFLINE') == '1'
@@ -51,7 +58,8 @@ def get_voxcpm_model():
         while True:
             try:
                 models[key] = VoxCPM.from_pretrained(
-                    model_path, 
+                    model_path,
+                    device=device,
                     load_denoiser=False,
                     local_files_only=is_offline
                 )

@@ -1,64 +1,158 @@
 {
   "speakers": [
     {
-      "id": "4d977e62",
-      "name": "阿可",
+      "id": "spk_1778225851495",
+      "name": "男声1",
       "embedding": null,
-      "audio_path": "/home/zhouchenghao/PycharmProjects/VersTTS/speakers/speaker_1778245351_阿可.wav",
-      "reference_text": "明月几时有？把酒问青天。不知天上宫阙，今夕是何年。",
-      "created_at": "2026-05-08T21:02:31"
-    },
-    {
-      "id": "ed0c5bdb",
-      "name": "鼠哥",
-      "embedding": null,
-      "audio_path": "/home/zhouchenghao/PycharmProjects/VersTTS/speakers/speaker_1778245308_鼠哥.wav",
-      "reference_text": "春眠不觉晓，处处闻啼鸟。夜来风雨声，花落知多少。",
-      "created_at": "2026-05-08T21:01:48"
-    },
-    {
-      "id": "ec2c4d5f",
-      "name": "男声2",
-      "embedding": null,
-      "audio_path": "/home/zhouchenghao/PycharmProjects/VersTTS/speakers/speaker_1778245770_男声2.wav",
-      "reference_text": "今日上午，我国新一代载人飞船试验船在文昌航天发射场成功发射，标志着我国载人航天工程进入新的发展阶段。",
-      "created_at": "2026-05-08T21:09:30"
-    },
-    {
-      "id": "spk_1784342172825",
-      "name": "标准男声1",
-      "embedding": null,
-      "audio_path": "/home/zhouchenghao/PycharmProjects/VersTTS/speakers/speaker_1784342172_标准男声1.wav",
-      "reference_text": "他为儿子买了一整根甘蔗,市区的停车收费将大幅提高,他醒来后发现自己脸上有黑眼圈.",
-      "created_at": "2026-07-18T10:36:12.825834",
+      "audio_path": "speakers/speaker_1778225851_男声1.wav",
+      "reference_text": "他为儿子买了一整根甘蔗，市区的停车收费将大幅提高，他醒来后发现自己脸上有黑眼圈。",
+      "created_at": "2026-05-08T15:37:31.495454",
       "model_type": "universal"
     },
     {
-      "id": "spk_1784342233433",
-      "name": "标准女声1",
+      "id": "spk_1778305781996",
+      "name": "女声1",
       "embedding": null,
-      "audio_path": "/home/zhouchenghao/PycharmProjects/VersTTS/speakers/speaker_1784342233_标准女声1.wav",
-      "reference_text": "大风刮倒了一处在建厂房,姚大爷觉得车夫的想法蛮有道理,汹涌的河水顺流而下流得很快.",
-      "created_at": "2026-07-18T10:37:13.433438",
+      "audio_path": "speakers/speaker_1778305781_女声1.wav",
+      "reference_text": "你好，请问附近有什么好吃的餐厅吗？我想尝尝当地的特色美食。",
+      "created_at": "2026-05-09T13:49:41.996768",
       "model_type": "universal"
     },
     {
-      "id": "spk_1784390649500",
-      "name": "参考女声2",
+      "id": "spk_1784433408964",
+      "name": "参考男声1",
       "embedding": null,
-      "audio_path": "/home/zhouchenghao/PycharmProjects/VersTTS/speakers/speaker_1784390649_参考女声2.wav",
-      "reference_text": "总理对任何事情都要刨根问底渐渐的他还真就睡着了这身衣服就像被大雨淋过似的",
-      "created_at": "2026-07-19T00:04:09.500105",
+      "audio_path": "speakers/speaker_1784433408_参考男声1.wav",
+      "reference_text": "他为儿子买了一整根甘蔗市区的停车收费将大幅提高他醒来后发现自己脸上有黑眼圈",
+      "created_at": "2026-07-19T11:56:48.964370",
       "model_type": "universal"
     },
     {
-      "id": "spk_1784390663762",
-      "name": "参考男声2",
+      "id": "spk_1784433423864",
+      "name": "参考女声1",
       "embedding": null,
-      "audio_path": "/home/zhouchenghao/PycharmProjects/VersTTS/speakers/speaker_1784390663_参考男声2.wav",
-      "reference_text": "坚持终于让他有所收获据说这是当地最古老的小区你就是那个爱打篮球的人",
-      "created_at": "2026-07-19T00:04:23.762985",
+      "audio_path": "speakers/speaker_1784433423_参考女声1.wav",
+      "reference_text": "大风刮倒了一处在建厂房姚大爷觉得车夫的想法蛮有道理汹涌的河水顺流而下流得很快",
+      "created_at": "2026-07-19T11:57:03.864584",
+      "model_type": "universal"
+    },
+    {
+      "id": "spk_1784447326876",
+      "name": "小孩哥1",
+      "embedding": null,
+      "audio_path": "speakers/speaker_1784447326_小孩哥1.wav",
+      "reference_text": "我还是下不去手",
+      "created_at": "2026-07-19T15:48:46.876166",
+      "model_type": "universal"
+    },
+    {
+      "id": "spk_1784447351375",
+      "name": "小孩哥2",
+      "embedding": null,
+      "audio_path": "speakers/speaker_1784447351_小孩哥2.wav",
+      "reference_text": "我说你到底行不行啊",
+      "created_at": "2026-07-19T15:49:11.375731",
+      "model_type": "universal"
+    },
+    {
+      "id": "spk_1784447406125",
+      "name": "小孩哥3",
+      "embedding": null,
+      "audio_path": "speakers/speaker_1784447406_小孩哥3.wav",
+      "reference_text": "唉我这都饿了啊",
+      "created_at": "2026-07-19T15:50:06.125462",
+      "model_type": "universal"
+    },
+    {
+      "id": "spk_1784447480525",
+      "name": "小孩哥4",
+      "embedding": null,
+      "audio_path": "speakers/speaker_1784447480_小孩哥4.wav",
+      "reference_text": "咱家什么时候请了一个小保姆啊",
+      "created_at": "2026-07-19T15:51:20.525903",
+      "model_type": "universal"
+    },
+    {
+      "id": "spk_1784447497947",
+      "name": "小孩哥5",
+      "embedding": null,
+      "audio_path": "speakers/speaker_1784447497_小孩哥5.wav",
+      "reference_text": "姐十八岁以下只能算是儿童啊",
+      "created_at": "2026-07-19T15:51:37.947725",
+      "model_type": "universal"
+    },
+    {
+      "id": "spk_1784447514631",
+      "name": "小孩姐1",
+      "embedding": null,
+      "audio_path": "speakers/speaker_1784447514_小孩姐1.wav",
+      "reference_text": "而你呢只会歪门邪道而且是那种最愚蠢最可笑的歪门邪道",
+      "created_at": "2026-07-19T15:51:54.631417",
+      "model_type": "universal"
+    },
+    {
+      "id": "spk_1791547326865",
+      "name": "女-3-5岁、天真可爱",
+      "embedding": null,
+      "audio_path": "speakers/speaker_1791547326_女-3-5岁、天真可爱.wav",
+      "reference_text": "妈妈我今天在学校交到了一个外国朋友我们聊了好多好玩的事情",
+      "created_at": "2026-10-09T20:02:06.865823",
+      "model_type": "universal"
+    },
+    {
+      "id": "spk_1791547392482",
+      "name": "女-3-5岁的小女孩",
+      "embedding": null,
+      "audio_path": "speakers/speaker_1791547392_女-3-5岁的小女孩.wav",
+      "reference_text": "弟弟你别哭了我给你讲个笑话吧",
+      "created_at": "2026-10-09T20:03:12.482719",
+      "model_type": "universal"
+    },
+    {
+      "id": "spk_1791547437227",
+      "name": "女-4-6岁的小女孩",
+      "embedding": null,
+      "audio_path": "speakers/speaker_1791547437_女-4-6岁的小女孩.wav",
+      "reference_text": "妈妈我饿了什么时候可以吃饭啊",
+      "created_at": "2026-10-09T20:03:57.227637",
+      "model_type": "universal"
+    },
+    {
+      "id": "spk_1791547564933",
+      "name": "麦克阿瑟",
+      "embedding": null,
+      "audio_path": "speakers/speaker_1791547564_麦克阿瑟.wav",
+      "reference_text": "一九四二年在太平洋珊瑚海爆发的人类史上首次航母大战。在这一战中美国几乎动用了太平洋舰队全部实力，出动王牌航母与日本海军展开史诗级对决。然而令人大跌眼镜的是，美军这一次却败给了日本让世界为之震惊。",
+      "created_at": "2026-10-09T20:06:04.933413",
+      "model_type": "universal"
+    },
+    {
+      "id": "spk_1791547608322",
+      "name": "广西表格",
+      "embedding": null,
+      "audio_path": "speakers/speaker_1791547608_广西表格.wav",
+      "reference_text": "这是克隆音色参考音频，很高兴在这再次与你相见。",
+      "created_at": "2026-10-09T20:06:48.322993",
+      "model_type": "universal"
+    },
+    {
+      "id": "spk_1791547718196",
+      "name": "短视频解说青年男声",
+      "embedding": null,
+      "audio_path": "speakers/speaker_1791547718_短视频解说青年男声.wav",
+      "reference_text": "今天带大家诉看反转炸裂的神作，看不见的客人。一场密室谋杀案四次剧情大反转，不到最后一秒绝对猜不到真相。年轻企业家艾德里安被指控谋杀情妇劳拉，面对金牌女律师弗吉尼亚的质问，他编造了一个完美的故事。",
+      "created_at": "2026-10-09T20:08:38.196634",
+      "model_type": "universal"
+    },
+    {
+      "id": "spk_1791547836577",
+      "name": "磁性男声",
+      "embedding": null,
+      "audio_path": "speakers/speaker_1791547836_磁性男声.wav",
+      "reference_text": "时光如不寂的风带着年轮的回忆，带着寂寞的潮湿，把一张稚气的脸改变成沧桑的素颜。我想我是快乐的，心里有一片寂静的地方，空白如寂。一直不愿意码字，常常一个人来到这里散步，喜欢独自到荒僻的地方行走，看着蓝天白云的时候，感觉是自由的。",
+      "created_at": "2026-10-09T20:10:36.577932",
       "model_type": "universal"
     }
-  ]
+  ],
+  "version": "1.0"
 }

@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>任务队列 - VersTTS</title>
     <link rel="icon" type="image/svg+xml" href="../assets/logo.svg">
-    <link rel="stylesheet" href="../assets/css/common.css?v=7">
+    <link rel="stylesheet" href="../assets/css/common.css?v=9">
     <style>
         .tasks-theme { --primary-color: #2196f3; }
         .btn-refresh {
@@ -255,6 +255,66 @@
             gap: 12px;
             margin-bottom: 20px;
         }
+        /* 模型状态面板：可折叠标题栏。算法增多后默认折叠，避免拥挤 */
+        .model-panel {
+            margin-bottom: 20px;
+            background: white;
+            border-radius: 12px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.08);
+            border: 1px solid #e8eaf6;
+            overflow: hidden;
+        }
+        .model-panel-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 12px 16px;
+            cursor: pointer;
+            user-select: none;
+            background: linear-gradient(135deg, #f5f7fa 0%, #ffffff 100%);
+            transition: background 0.2s ease;
+        }
+        .model-panel-header:hover { background: linear-gradient(135deg, #e8eaf6 0%, #f5f7fa 100%); }
+        .model-panel-title {
+            font-weight: 700;
+            font-size: 1rem;
+            color: #333;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        .model-panel-summary {
+            font-size: 0.8rem;
+            color: #888;
+            font-weight: 500;
+            margin-left: 10px;
+        }
+        .model-panel-summary .running { color: #1565c0; font-weight: 700; }
+        .model-panel-summary .pending { color: #e65100; font-weight: 700; }
+        .model-panel-toggle {
+            font-size: 0.85rem;
+            color: #666;
+            transition: transform 0.3s ease;
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+        }
+        .model-panel.collapsed .model-panel-toggle .arrow { transform: rotate(-90deg); }
+        .model-panel-body {
+            padding: 12px 16px;
+            transition: max-height 0.3s ease, padding 0.3s ease, opacity 0.2s ease;
+            max-height: 2000px;
+            opacity: 1;
+        }
+        .model-panel.collapsed .model-panel-body {
+            max-height: 0;
+            padding-top: 0;
+            padding-bottom: 0;
+            opacity: 0;
+            overflow: hidden;
+        }
+        /* 折叠时去掉内部 grid 的 margin-bottom，避免空隙 */
+        .model-panel .model-status-bar { margin-bottom: 0; }
         .model-status-card {
             background: white;
             border-radius: 12px;
@@ -940,14 +1000,28 @@
                 </div>
             </div>
 
-            <!-- 模型状态面板 -->
-            <div class="model-status-bar" id="modelStatusBar">
-                <div class="model-status-card idle">
-                    <div class="model-card-header">
-                        <span class="model-card-name">🤖 加载中...</span>
+            <!-- 模型状态面板（可折叠，默认折叠） -->
+            <div class="model-panel collapsed" id="modelPanel">
+                <div class="model-panel-header" onclick="toggleModelPanel()">
+                    <div class="model-panel-title">
+                        <span>🤖</span><span>模型状态</span>
+                        <span class="model-panel-summary" id="modelPanelSummary">加载中...</span>
                     </div>
-                    <div class="model-card-info">
-                        <div class="info-row"><span class="info-label">状态</span><span class="info-value">--</span></div>
+                    <div class="model-panel-toggle">
+                        <span class="arrow">▼</span>
+                        <span id="modelPanelToggleText">展开</span>
+                    </div>
+                </div>
+                <div class="model-panel-body">
+                    <div class="model-status-bar" id="modelStatusBar">
+                        <div class="model-status-card idle">
+                            <div class="model-card-header">
+                                <span class="model-card-name">🤖 加载中...</span>
+                            </div>
+                            <div class="model-card-info">
+                                <div class="info-row"><span class="info-label">状态</span><span class="info-value">--</span></div>
+                            </div>
+                        </div>
                     </div>
                 </div>
             </div>
@@ -967,7 +1041,15 @@
                     <option value="">全部算法</option>
                 </select>
                 <button class="btn-refresh" onclick="loadTasks()">🔄 刷新</button>
+                <button class="btn-clear admin-only" onclick="adminClearOldTasks()" title="清理 7 天前的任务记录及音频">📇 清理7天前任务</button>
                 <button class="btn-clear" onclick="batchDeleteCompleted()" id="batchDeleteBtn" style="display: none;">🗑️ 清理失败任务</button>
+                <div class="auto-refresh">
+                    <label class="toggle-switch">
+                        <input type="checkbox" id="mineFilter" onchange="onFilterChange()">
+                        <span class="toggle-slider"></span>
+                    </label>
+                    <span>🙋 仅看我的</span>
+                </div>
                 <div class="auto-refresh">
                     <label class="toggle-switch">
                         <input type="checkbox" id="autoRefresh" checked>
@@ -996,8 +1078,8 @@
         </div>
     </div>
 
-    <script src="../assets/js/common.js"></script>
-    <script src="../assets/js/polling.js"></script>
+    <script src="../assets/js/common.js?v=12"></script>
+    <script src="../assets/js/polling.js?v=11"></script>
     <script>
         let refreshInterval = null;
         let currentTasks = [];
@@ -1017,6 +1099,7 @@
         const TASK_PAGE_SIZE = 50;         // 每页条数
         let currentPage = 1;               // 当前页码（从 1 开始）
         let currentTotal = 0;              // 符合筛选条件的任务总数（分页前，来自后端 total）
+        let isAdmin = false;               // 当前用户是否管理员（后端 /tasks/list 返回，控制他人任务操作按钮显隐）
 
         // 格式化时长（秒 -> 可读格式）
         function formatDuration(seconds) {
@@ -1055,7 +1138,15 @@
             'f5tts': 'F5-TTS',
             'openvoice': 'OpenVoice',
             'indextts': 'IndexTTS',
-            'fireredtts': 'FireRedTTS'
+            'fireredtts': 'FireRedTTS',
+            'fireredtts3': 'FireRedTTS3',
+            'dotstts': 'dots.tts',
+            'fishspeech': 'Fish-Speech',
+            'seedvc': 'Seed-VC',
+            'meanvc': 'MeanVC',
+            'vevo': 'Vevo',
+            'yue': 'YuE2',
+            'dasheng': 'Dasheng'
         };
 
         // 模式名称映射
@@ -1074,7 +1165,10 @@
             'controlled': '可控生成',
             'emotion': '情感合成',
             'dialect': '方言合成',
-            'paralanguage': '副语言合成'
+            'paralanguage': '副语言合成',
+            'semantic_edit': '语义编辑',
+            'acoustic_edit': '声学编辑',
+            'convert': '音声转换'
         };
 
         // 当前选中的任务ID（用于批量操作）
@@ -1082,6 +1176,8 @@
 
         // 页面初始化
         document.addEventListener('DOMContentLoaded', () => {
+            // 检查登录状态（未登录踢回登录页）
+            if (!VersTTS.checkAuth()) return;
             // 填充算法筛选下拉框（依据 modelMap）
             populateModelFilter();
             // 清理已完成的查看记录
@@ -1111,6 +1207,17 @@
             modelStatusInterval = setInterval(loadModelStatus, 5000);
         }
 
+        // 模型状态面板折叠态（默认折叠，算法增多后避免拥挤）
+        // 全局记录展开意图，load­ModelStatus 每 5 秒重渲染时据此保持折叠/展开状态
+        let modelPanelExpanded = false;
+        function toggleModelPanel() {
+            modelPanelExpanded = !modelPanelExpanded;
+            const panel = document.getElementById('modelPanel');
+            const toggleText = document.getElementById('modelPanelToggleText');
+            if (panel) panel.classList.toggle('collapsed', !modelPanelExpanded);
+            if (toggleText) toggleText.textContent = modelPanelExpanded ? '收起' : '展开';
+        }
+
         // 页面不可见时暂停轮询，可见时恢复
         document.addEventListener('visibilitychange', () => {
             if (document.hidden) {
@@ -1125,7 +1232,7 @@
         // 加载模型状态
         async function loadModelStatus() {
             try {
-                const response = await fetch(`${VersTTS.API_BASE}/tasks/queue/status`);
+                const response = await VersTTS.apiFetch(`${VersTTS.API_BASE}/tasks/queue/status`);
                 if (!response.ok) return;
                 const data = await response.json();
 
@@ -1137,11 +1244,20 @@
                 const pendingByModel = data.model_counts || {};
                 const processingModels = data.processing_models || {};
 
-                const modelNames = Object.keys(modelConcurrency).length > 0
+                // 已实现并启用的算法白名单。未实现的（fireredtts/chattts/f5tts/openvoice）
+                // 虽有处理器注册但功能未完成，在模型状态面板中隐藏。
+                const ENABLED_MODELS = new Set([
+                    'voxcpm', 'qwen3tts', 'dotstts', 'indextts',
+                    'omnivoice', 'cosyvoice', 'pilottts', 'gptsovits', 'fishspeech',
+                    'fireredtts3', 'seedvc', 'meanvc', 'vevo', 'yue', 'dasheng'
+                ]);
+
+                const modelNames = (Object.keys(modelConcurrency).length > 0
                     ? Object.keys(modelConcurrency)
                     : Object.keys(modelStates).length > 0
                         ? Object.keys(modelStates)
-                        : [];
+                        : []
+                ).filter(m => ENABLED_MODELS.has(m));
 
                 if (modelNames.length === 0) {
                     container.innerHTML = '<div class="model-status-card idle"><div class="model-card-header"><span class="model-card-name">📊 暂无模型信息</span></div></div>';
@@ -1155,7 +1271,16 @@
                     'omnivoice': 'OmniVoice',
                     'cosyvoice': 'CosyVoice',
                     'pilottts': 'PilotTTS',
-                    'gptsovits': 'GPT-SoVITS'
+                    'gptsovits': 'GPT-SoVITS',
+                    'dotstts': 'dots.tts',
+                    'fishspeech': 'Fish-Speech',
+                    'indextts': 'IndexTTS',
+                    'fireredtts3': 'FireRedTTS3',
+                    'seedvc': 'Seed-VC',
+                    'meanvc': 'MeanVC',
+                    'vevo': 'Vevo',
+                    'yue': 'YuE2',
+                    'dasheng': 'Dasheng'
                 };
                 const modelIcons = {
                     'voxcpm': '🌐',
@@ -1163,7 +1288,16 @@
                     'omnivoice': '🔊',
                     'cosyvoice': '🎵',
                     'pilottts': '🎤',
-                    'gptsovits': '🔥'
+                    'gptsovits': '🔥',
+                    'dotstts': '🔮',
+                    'fishspeech': '🐟',
+                    'indextts': '⏱️',
+                    'fireredtts3': '🔥',
+                    'seedvc': '🎭',
+                    'meanvc': '🔀',
+                    'vevo': '🎭',
+                    'yue': '🎼',
+                    'dasheng': '🔔'
                 };
 
                 let html = '';
@@ -1216,6 +1350,26 @@
                 });
 
                 container.innerHTML = html;
+
+                // 更新面板标题摘要：运行中/排队中/总数（折叠时也能一眼看到全局状态）
+                let totalRunning = 0, totalPending = 0;
+                modelNames.forEach(m => {
+                    totalRunning += (processingModels[m] || 0);
+                    totalPending += (pendingByModel[m] || 0);
+                });
+                const summary = document.getElementById('modelPanelSummary');
+                if (summary) {
+                    const parts = [`共 ${modelNames.length} 个算法`];
+                    if (totalRunning > 0) parts.push(`<span class="running">${totalRunning} 运行中</span>`);
+                    if (totalPending > 0) parts.push(`<span class="pending">${totalPending} 排队</span>`);
+                    if (totalRunning === 0 && totalPending === 0) parts.push('全部空闲');
+                    summary.innerHTML = '· ' + parts.join(' · ');
+                }
+                // 保持折叠态：每 5 秒重渲染后据全局变量还原（避免被 collapsed 默认值覆盖）
+                const panel = document.getElementById('modelPanel');
+                const toggleText = document.getElementById('modelPanelToggleText');
+                if (panel) panel.classList.toggle('collapsed', !modelPanelExpanded);
+                if (toggleText) toggleText.textContent = modelPanelExpanded ? '收起' : '展开';
             } catch (error) {
                 console.error('加载模型状态失败:', error);
                 const container = document.getElementById('modelStatusBar');
@@ -1228,7 +1382,7 @@
         // 清理已完成的查看记录（在页面加载时执行）
         async function cleanupViewedTasks() {
             try {
-                const response = await fetch(`${VersTTS.API_BASE}/tasks/list?limit=100`);
+                const response = await VersTTS.apiFetch(`${VersTTS.API_BASE}/tasks/list?limit=100`);
                 if (response.ok) {
                     const data = await response.json();
                     if (data.success && data.tasks) {
@@ -1266,10 +1420,69 @@
             startAutoRefresh();
         }
 
-        // 轮询间隔：有活跃任务（queued/processing）时加快到 2s，否则 5s 降低负载
-        const POLL_INTERVAL_ACTIVE = 2000;
-        const POLL_INTERVAL_IDLE = 5000;
+        // 轮询间隔：SSE 实时通知为主，轮询仅作兜底（防 SSE 断连丢事件）。
+        // 有活跃任务时 10s、空闲时 30s，比纯轮询时代（2s/5s）大幅降低无效请求。
+        const POLL_INTERVAL_ACTIVE = 10000;
+        const POLL_INTERVAL_IDLE = 30000;
         let currentPollInterval = POLL_INTERVAL_IDLE;
+
+        // ===== SSE 实时通知通道 =====
+        // 后端 /tasks/events 在任务状态变更时推送事件，前端收到后触发轻量刷新，
+        // 替代高频定时轮询。EventSource 断连自动重连，兜底轮询确保不丢状态。
+        let taskEventSource = null;
+        // 节流：SSE 事件可能在短时间内成批到达（如批量进度），合并为一次刷新
+        let sseRefreshTimer = null;
+
+        function startTaskEventStream() {
+            if (taskEventSource) return;
+            try {
+                // EventSource 无法设置 Authorization 头，必须把 JWT 作为 ?token= 拼进 URL
+                // （后端鉴权中间件仅对 /tasks/events 等少数路径放行查询参数 token）。
+                // 此前漏拼导致 SSE 永远 401，前端退化为 10s/30s 兜底轮询，进度更新滞后。
+                taskEventSource = new EventSource(`${VersTTS.API_BASE}/tasks/events?token=${encodeURIComponent(VersTTS.getToken())}`);
+                taskEventSource.addEventListener('hello', () => {
+                    console.log('[SSE] 任务事件流已连接');
+                    // 连接建立后立即刷新一次，同步当前状态
+                    loadTasks('refresh');
+                });
+                taskEventSource.addEventListener('task_update', (e) => {
+                    try {
+                        const evt = JSON.parse(e.data);
+                        handleTaskEvent(evt);
+                    } catch (err) {
+                        console.error('[SSE] 解析事件失败:', err);
+                    }
+                });
+                taskEventSource.onerror = () => {
+                    // EventSource 会自动重连，这里只记日志；兜底轮询仍在工作
+                    console.warn('[SSE] 事件流断开，将自动重连，兜底轮询保持运行');
+                };
+            } catch (e) {
+                console.error('[SSE] 初始化失败，回退纯轮询模式:', e);
+            }
+        }
+
+        function stopTaskEventStream() {
+            if (taskEventSource) {
+                taskEventSource.close();
+                taskEventSource = null;
+            }
+            if (sseRefreshTimer) {
+                clearTimeout(sseRefreshTimer);
+                sseRefreshTimer = null;
+            }
+        }
+
+        // 处理单个任务事件：节流合并为一次 loadTasks 刷新
+        function handleTaskEvent(evt) {
+            // 所有事件类型（submitted/processing/progress/completed/failed/cancelled）
+            // 都需要刷新列表以反映最新状态。用 200ms 节流合并连续事件。
+            if (sseRefreshTimer) return;  // 已有待执行的刷新
+            sseRefreshTimer = setTimeout(() => {
+                sseRefreshTimer = null;
+                loadTasks('refresh');
+            }, 200);
+        }
 
         function startAutoRefresh() {
             if (refreshInterval) clearInterval(refreshInterval);
@@ -1277,6 +1490,8 @@
             refreshInterval = setInterval(() => loadTasks('refresh'), currentPollInterval);
             if (!modelStatusInterval) setupModelStatusRefresh();
             startActiveTimerTicker();
+            // 启动 SSE 实时通知（主通道），轮询降级为兜底
+            startTaskEventStream();
         }
 
         function stopAutoRefresh() {
@@ -1289,6 +1504,7 @@
                 modelStatusInterval = null;
             }
             stopActiveTimerTicker();
+            stopTaskEventStream();
         }
 
         // 根据是否有活跃任务，动态切换轮询间隔
@@ -1370,6 +1586,7 @@
             try {
                 const statusFilter = document.getElementById('statusFilter').value;
                 const modelFilter = document.getElementById('modelFilter').value;
+                const mineFilter = document.getElementById('mineFilter').checked;
 
                 if (mode === 'reset') {
                     currentPage = 1;
@@ -1382,9 +1599,10 @@
                 let url = `${VersTTS.API_BASE}/tasks/list?limit=${limit}&offset=${offset}`;
                 if (statusFilter) url += `&status=${statusFilter}`;
                 if (modelFilter) url += `&model=${modelFilter}`;
+                if (mineFilter) url += `&mine=true`;
 
                 console.log('正在加载任务列表:', url, 'mode=', mode, 'page=', currentPage);
-                const response = await fetch(url);
+                const response = await VersTTS.apiFetch(url);
                 console.log('响应状态:', response.status);
 
                 if (!response.ok) {
@@ -1395,6 +1613,7 @@
 
                 if (data.success) {
                     currentTotal = data.total || 0;
+                    isAdmin = !!data.is_admin;
                     // 校正页码：若当前页超出总页数（如删除/筛选后），回退到最后一页重载
                     const totalPages = Math.max(1, Math.ceil(currentTotal / TASK_PAGE_SIZE));
                     if (currentPage > totalPages) {
@@ -1551,23 +1770,19 @@
             return `<div class="task-error">❌ ${escapeHtml(task.error_message)}</div>`;
         }
 
-        // 构建单个任务卡片的 HTML
-        function buildTaskCardHTML(task) {
-            const status = statusMap[task.status] || { text: task.status, class: task.status };
-            const modelName = modelMap[task.model] || task.model;
-            const modeName = modeMap[task.mode] || task.mode;
-            const createdTime = new Date(task.created_at).toLocaleString('zh-CN');
-
-            // 批量进度显示
-            let progressHtml = '';
+        // 构建进度区 HTML。带 data-type 标记（wait|batch|single），
+        // 供 updateTaskCard 判断现有进度区是否与目标状态匹配：不匹配则整体替换，
+        // 避免 queued 的「等待执行」框与 processing 的「批量生成中」框共用 .progress-wrapper
+        // class 导致状态切换时局部更新到错误的 DOM 结构（进度条不出现/不更新）。
+        function buildProgressHTML(task) {
             if (task.status === 'processing') {
                 const isBatch = task.batch_total > 1;
                 if (isBatch) {
                     const done = task.batch_completed || 0;
                     const total = task.batch_total;
                     const pct = total > 0 ? Math.round((done / total) * 100) : 0;
-                    progressHtml = `
-                        <div class="progress-wrapper">
+                    return `
+                        <div class="progress-wrapper" data-type="batch">
                             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
                                 <span style="font-size: 0.8rem; font-weight: 700; color: #5e35b1;">🎲 批量生成中</span>
                                 <span style="font-size: 0.75rem; color: #666; font-weight: 600;">${done} / ${total} 完成</span>
@@ -1581,22 +1796,21 @@
                             </div>
                         </div>
                     `;
-                } else {
-                    progressHtml = `
-                        <div class="progress-wrapper">
-                            <div class="progress-bar">
-                                <div class="progress-fill" style="width: ${task.progress || 0}%"></div>
-                            </div>
-                            <div class="progress-text">
-                                <span>🔧</span> 正在生成中 - ${task.progress || 0}%
-                            </div>
-                        </div>
-                    `;
                 }
-            } else if (task.status === 'queued' && task.batch_count > 1) {
-                // 等待中的批量任务也显示数量和预估信息
-                progressHtml = `
-                    <div class="progress-wrapper" style="background: linear-gradient(135deg, #fff3e0 0%, #ffe0b2 100%); border-color: #ffcc80;">
+                return `
+                    <div class="progress-wrapper" data-type="single">
+                        <div class="progress-bar">
+                            <div class="progress-fill" style="width: ${task.progress || 0}%"></div>
+                        </div>
+                        <div class="progress-text">
+                            <span>🔧</span> 正在生成中 - ${task.progress || 0}%
+                        </div>
+                    </div>
+                `;
+            }
+            if (task.status === 'queued' && task.batch_count > 1) {
+                return `
+                    <div class="progress-wrapper" data-type="wait" style="background: linear-gradient(135deg, #fff3e0 0%, #ffe0b2 100%); border-color: #ffcc80;">
                         <div style="display: flex; justify-content: space-between; align-items: center;">
                             <div class="progress-text" style="color: #e65100; margin: 0;">
                                 <span>⏳</span> 等待执行 - 批量生成 ×${task.batch_count}
@@ -1606,6 +1820,25 @@
                     </div>
                 `;
             }
+            return '';
+        }
+
+        // 计算目标进度区类型，与 buildProgressHTML 的 data-type 对应
+        function progressTypeOf(task) {
+            if (task.status === 'processing') return task.batch_total > 1 ? 'batch' : 'single';
+            if (task.status === 'queued' && task.batch_count > 1) return 'wait';
+            return '';
+        }
+
+        // 构建单个任务卡片的 HTML
+        function buildTaskCardHTML(task) {
+            const status = statusMap[task.status] || { text: task.status, class: task.status };
+            const modelName = modelMap[task.model] || task.model;
+            const modeName = modeMap[task.mode] || task.mode;
+            const createdTime = new Date(task.created_at).toLocaleString('zh-CN');
+
+            // 批量进度显示
+            let progressHtml = buildProgressHTML(task);
 
             let singleAudioHtml = '';
             if (task.status === 'completed' && task.audio_url && (!task.batch_results || task.batch_results.length === 0)) {
@@ -1645,27 +1878,28 @@
 
             // 操作按钮权限：
             // - 下载/试听：对所有人开放（音频走公开静态路由 /audio/）
-            // - 取消/重试：仅本人可见（后端按 user_id 校验，非本人操作返回 403）
-            // - 删除：失败类终态（失败/已取消/已重试）对所有人开放，避免跨用户残留任务占位；已完成仅本人
+            // - 取消/重试：本人或管理员可见（后端按 user_id + is_admin 校验）
+            // - 删除：失败类终态（失败/已取消/已重试）对所有人开放，避免跨用户残留任务占位；已完成仅本人或管理员
             const mine = task.is_mine !== false; // 兼容旧数据缺省为可见
+            const operable = mine || isAdmin;   // 管理员可操作任意任务
             let actionsHtml = '';
             if (task.status === 'completed' && task.audio_url) {
                 const btnText = (task.batch_results && task.batch_results.length > 0) ? '⬇️ 下载ZIP包' : '⬇️ 下载音频';
                 actionsHtml += `<button class="btn-download" onclick="downloadTask('${task.task_id}')">${btnText}</button>`;
             }
-            if (mine && task.status === 'queued') {
+            if (operable && task.status === 'queued') {
                 actionsHtml += `<button class="btn-cancel" onclick="cancelTask('${task.task_id}')">❌ 取消</button>`;
             }
-            // 重试：仅本人（重试会基于原任务参数重新提交，应由任务所有者发起）
-            if (mine && (task.status === 'failed' || task.status === 'cancelled')) {
+            // 重试：本人或管理员（重试会基于原任务参数重新提交）
+            if (operable && (task.status === 'failed' || task.status === 'cancelled')) {
                 actionsHtml += `<button class="btn-retry" onclick="retryTask('${task.task_id}')">🔄 重试</button>`;
             }
             // 删除：失败类终态（失败/已取消/已重试）对所有人开放
             if (task.status === 'failed' || task.status === 'cancelled' || task.status === 'retried') {
                 actionsHtml += `<button class="btn-delete-task" onclick="deleteTask('${task.task_id}')">🗑️ 删除</button>`;
             }
-            // 删除：已完成仅本人
-            if (mine && task.status === 'completed') {
+            // 删除：已完成仅本人或管理员
+            if (operable && task.status === 'completed') {
                 actionsHtml += `<button class="btn-delete-task" onclick="deleteTask('${task.task_id}')">🗑️ 删除</button>`;
             }
 
@@ -1673,10 +1907,10 @@
 
             // 构建额外信息标签（合并到 task-meta 同一行）
             let extraMetaHtml = '';
-            // 归属标识：共享视图下区分本人/他人任务
+            // 归属标识：本人任务显示"我的"，他人任务显示脱敏后的提交者 IP（替代"他人"）
             extraMetaHtml += mine
                 ? `<span class="task-tag mine-tag">🟢 我的</span>`
-                : `<span class="task-tag other-tag">👤 他人</span>`;
+                : `<span class="task-tag other-tag">👤 ${escapeHtml(task.owner_ip || '他人')}</span>`;
             if (task.speaker_name) {
                 extraMetaHtml += `<span class="task-tag speaker-tag">👤 ${escapeHtml(task.speaker_name)}</span>`;
             }
@@ -1750,96 +1984,53 @@
                 statusEl.textContent = status.text;
             }
 
-            // 3. 更新进度条（不重建，只改 width 或添加/移除）
+            // 3. 更新进度条：按目标状态类型（wait|batch|single）决定。
+            // 若现有进度区类型与目标不符（如 queued→processing 切换），整体替换，
+            // 避免不同状态的 progress-wrapper 结构差异导致局部更新错位。
+            const targetProgressType = progressTypeOf(task);
             let progressWrapper = card.querySelector('.progress-wrapper');
-            if (task.status === 'processing') {
-                const isBatch = task.batch_total > 1;
-                if (isBatch) {
+            const currentType = progressWrapper ? progressWrapper.dataset.type : '';
+            if (!targetProgressType) {
+                // 终态：移除进度区
+                if (progressWrapper) progressWrapper.remove();
+            } else if (!progressWrapper || currentType !== targetProgressType) {
+                // 类型变化或不存在：整体替换/插入
+                const newHtml = buildProgressHTML(task);
+                if (progressWrapper) {
+                    progressWrapper.outerHTML = newHtml;
+                } else {
+                    const content = card.querySelector('.task-content');
+                    if (content) content.insertAdjacentHTML('beforeend', newHtml);
+                }
+            } else {
+                // 同类型：仅局部更新数值（批量更新百分比/计数，单条更新百分比/文案）
+                if (targetProgressType === 'batch') {
                     const done = task.batch_completed || 0;
                     const total = task.batch_total;
                     const pct = total > 0 ? Math.round((done / total) * 100) : 0;
-                    if (!progressWrapper) {
-                        const content = card.querySelector('.task-content');
-                        if (content) {
-                            content.insertAdjacentHTML('beforeend', `
-                                <div class="progress-wrapper">
-                                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
-                                        <span style="font-size: 0.8rem; font-weight: 700; color: #5e35b1;">🎲 批量生成中</span>
-                                        <span style="font-size: 0.75rem; color: #666; font-weight: 600;">${done} / ${total} 完成</span>
-                                    </div>
-                                    <div class="progress-bar">
-                                        <div class="progress-fill" style="width: ${pct}%"></div>
-                                    </div>
-                                    <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 4px;">
-                                        <span style="font-size: 0.7rem; color: #999;">进度 ${pct}%</span>
-                                        <span style="font-size: 0.7rem; color: #999;">剩余 ${total - done} 个</span>
-                                    </div>
-                                </div>
-                            `);
-                        }
-                    } else {
-                        // 更新已有进度条
-                        const fill = progressWrapper.querySelector('.progress-fill');
-                        if (fill) fill.style.width = `${pct}%`;
-                        const spans = progressWrapper.querySelectorAll('span');
-                        if (spans.length >= 2) {
-                            spans[0].textContent = '🎲 批量生成中';
-                            spans[1].textContent = `${done} / ${total} 完成`;
-                        }
-                        if (spans.length >= 4) {
-                            spans[2].textContent = `进度 ${pct}%`;
-                            spans[3].textContent = `剩余 ${total - done} 个`;
-                        }
+                    const fill = progressWrapper.querySelector('.progress-fill');
+                    if (fill) fill.style.width = `${pct}%`;
+                    const spans = progressWrapper.querySelectorAll('span');
+                    if (spans.length >= 4) {
+                        spans[1].textContent = `${done} / ${total} 完成`;
+                        spans[2].textContent = `进度 ${pct}%`;
+                        spans[3].textContent = `剩余 ${total - done} 个`;
                     }
-                } else {
-                    if (!progressWrapper) {
-                        const content = card.querySelector('.task-content');
-                        if (content) {
-                            content.insertAdjacentHTML('beforeend', `
-                                <div class="progress-wrapper">
-                                    <div class="progress-bar">
-                                        <div class="progress-fill" style="width: ${task.progress || 0}%"></div>
-                                    </div>
-                                    <div class="progress-text">
-                                        <span>🔧</span> 正在生成中 - ${task.progress || 0}%
-                                    </div>
-                                </div>
-                            `);
-                        }
-                    } else {
-                        const fill = progressWrapper.querySelector('.progress-fill');
-                        if (fill) fill.style.width = `${task.progress || 0}%`;
-                        const textEl = progressWrapper.querySelector('.progress-text');
-                        if (textEl) {
-                            textEl.innerHTML = `<span>🔧</span> 正在生成中 - ${task.progress || 0}%`;
-                        }
+                } else if (targetProgressType === 'single') {
+                    const fill = progressWrapper.querySelector('.progress-fill');
+                    if (fill) fill.style.width = `${task.progress || 0}%`;
+                    const textEl = progressWrapper.querySelector('.progress-text');
+                    if (textEl) {
+                        textEl.innerHTML = `<span>🔧</span> 正在生成中 - ${task.progress || 0}%`;
                     }
                 }
-            } else if (task.status === 'queued' && task.batch_count > 1) {
-                // 等待中的批量任务显示数量
-                if (!progressWrapper) {
-                    const content = card.querySelector('.task-content');
-                    if (content) {
-                        content.insertAdjacentHTML('beforeend', `
-                            <div class="progress-wrapper" style="background: linear-gradient(135deg, #fff3e0 0%, #ffe0b2 100%); border-color: #ffcc80;">
-                                <div style="display: flex; justify-content: space-between; align-items: center;">
-                                    <div class="progress-text" style="color: #e65100; margin: 0;">
-                                        <span>⏳</span> 等待执行 - 批量生成 ×${task.batch_count}
-                                    </div>
-                                    ${task.wait_time_seconds > 0 ? `<span style="font-size: 0.7rem; color: #bf360c;" data-role="wait-mini" data-created-at="${task.created_at}">已等待 ${formatDuration(task.wait_time_seconds)}</span>` : ''}
-                                </div>
-                            </div>
-                        `);
-                    }
-                }
-            } else {
-                if (progressWrapper) progressWrapper.remove();
             }
 
             // 4. 操作按钮（仅在状态变化时更新）
-            // 下载对所有人开放；取消/重试仅本人；
-            // 删除：失败类终态（失败/已取消/已重试）对所有人开放，已完成仅本人（与 buildTaskCardHTML 一致）
+            // 下载对所有人开放；取消/重试本人或管理员；
+            // 删除：失败类终态（失败/已取消/已重试）对所有人开放，已完成仅本人或管理员（与 buildTaskCardHTML 一致）
             const mine = task.is_mine !== false;
+            const operable = mine || isAdmin;
             const actionsEl = card.querySelector('.task-actions');
             if (actionsEl) {
                 let actionsHtml = '';
@@ -1847,16 +2038,16 @@
                     const btnText = (task.batch_results && task.batch_results.length > 0) ? '⬇️ 下载ZIP包' : '⬇️ 下载音频';
                     actionsHtml += `<button class="btn-download" onclick="downloadTask('${task.task_id}')">${btnText}</button>`;
                 }
-                if (mine && task.status === 'queued') {
+                if (operable && task.status === 'queued') {
                     actionsHtml += `<button class="btn-cancel" onclick="cancelTask('${task.task_id}')">❌ 取消</button>`;
                 }
-                if (mine && (task.status === 'failed' || task.status === 'cancelled')) {
+                if (operable && (task.status === 'failed' || task.status === 'cancelled')) {
                     actionsHtml += `<button class="btn-retry" onclick="retryTask('${task.task_id}')">🔄 重试</button>`;
                 }
                 if (task.status === 'failed' || task.status === 'cancelled' || task.status === 'retried') {
                     actionsHtml += `<button class="btn-delete-task" onclick="deleteTask('${task.task_id}')">🗑️ 删除</button>`;
                 }
-                if (mine && task.status === 'completed') {
+                if (operable && task.status === 'completed') {
                     actionsHtml += `<button class="btn-delete-task" onclick="deleteTask('${task.task_id}')">🗑️ 删除</button>`;
                 }
                 if (actionsEl.innerHTML.trim() !== actionsHtml.trim()) {
@@ -2109,12 +2300,29 @@
             }
         }
 
+        // 清理 7 天前任务记录（管理员）
+        async function adminClearOldTasks() {
+            if (!confirm('确定清理 7 天前的任务记录及其音频文件？此操作不可撤销。')) return;
+            try {
+                const resp = await VersTTS.apiFetch(`${VersTTS.API_BASE}/concurrency/queue/clear-completed`, { method: 'POST' });
+                const data = await resp.json();
+                if (data.success) {
+                    VersTTS.showStatus(data.message || '清理完成');
+                    loadTasks();
+                } else {
+                    VersTTS.showStatus(data.detail || '清理失败', true);
+                }
+            } catch (e) {
+                VersTTS.showStatus('清理失败: ' + e.message, true);
+            }
+        }
+
         // 取消任务
         async function cancelTask(taskId) {
             if (!confirm('确定要取消这个任务吗？')) return;
 
             try {
-                const response = await fetch(`${VersTTS.API_BASE}/tasks/${taskId}/cancel`, {
+                const response = await VersTTS.apiFetch(`${VersTTS.API_BASE}/tasks/${taskId}/cancel`, {
                     method: 'POST'
                 });
 
@@ -2136,7 +2344,7 @@
             if (!confirm('确定要重新提交这个任务吗？')) return;
 
             try {
-                const response = await fetch(`${VersTTS.API_BASE}/tasks/${taskId}/retry`, {
+                const response = await VersTTS.apiFetch(`${VersTTS.API_BASE}/tasks/${taskId}/retry`, {
                     method: 'POST'
                 });
 
@@ -2158,7 +2366,7 @@
             if (!confirm('确定要删除这个任务记录吗？\n注意：此操作不可撤销！')) return;
 
             try {
-                const response = await fetch(`${VersTTS.API_BASE}/tasks/${taskId}`, {
+                const response = await VersTTS.apiFetch(`${VersTTS.API_BASE}/tasks/${taskId}`, {
                     method: 'DELETE'
                 });
 
@@ -2178,36 +2386,21 @@
         // 批量清理失败类终态任务（失败/已取消/已重试）。这三类对所有人可删，
         // 用于清掉跨用户残留的失败任务。已完成的删除仅限本人，不纳入批量清理。
         async function batchDeleteCompleted() {
-            const completedTasks = currentTasks.filter(t =>
-                t.status === 'failed' || t.status === 'cancelled' || t.status === 'retried'
-            );
+            if (!confirm(`确定要清理所有失败类终态任务记录吗？\n（包括失败、已取消、已重试的任务，含其他用户的，将同时删除对应音频文件）`)) return;
 
-            if (completedTasks.length === 0) {
-                VersTTS.showStatus('没有可清理的任务');
-                return;
-            }
-
-            if (!confirm(`确定要清理 ${completedTasks.length} 个任务记录吗？\n（包括失败、已取消、已重试的任务）`)) return;
-
-            let deleted = 0;
-            let failed = 0;
-
-            for (const task of completedTasks) {
-                try {
-                    const response = await fetch(`${VersTTS.API_BASE}/tasks/${task.task_id}`, {
-                        method: 'DELETE'
-                    });
-                    if (response.ok) {
-                        deleted++;
-                    } else {
-                        failed++;
-                    }
-                } catch (e) {
-                    failed++;
+            try {
+                const response = await VersTTS.apiFetch(`${VersTTS.API_BASE}/tasks/batch/cleanup-failed`, {
+                    method: 'DELETE'
+                });
+                const data = await response.json();
+                if (response.ok && data.success) {
+                    VersTTS.showStatus(`清理完成: 已删除 ${data.removed_count} 个失败类任务`);
+                } else {
+                    VersTTS.showStatus(`清理失败: ${data.detail || '未知错误'}`, true);
                 }
+            } catch (e) {
+                VersTTS.showStatus(`清理失败: ${e.message}`, true);
             }
-
-            VersTTS.showStatus(`清理完成: 删除 ${deleted} 个, 失败 ${failed} 个`);
             loadTasks();
         }
 

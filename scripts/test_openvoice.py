@@ -124,7 +124,7 @@ def main():
                     language='English',
                     speed=0.9
                 )
-                current_source_se = source_se_en if style_name == "default" else source_se_en
+                current_source_se = source_se_en
 
                 # 转换音色
                 save_path = f'{output_dir}/openvoice_en_{style_name}_{i}.wav'

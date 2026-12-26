@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>IndexTTS - VersTTS</title>
     <link rel="icon" type="image/svg+xml" href="../assets/logo.svg">
-    <link rel="stylesheet" href="../assets/css/common.css?v=7">
+    <link rel="stylesheet" href="../assets/css/common.css?v=9">
     <style>
         .indextts-theme { --primary-color: #607d8b; }
         .btn-generate.indextts { background: linear-gradient(135deg, #607d8b 0%, #455a64 100%); }
@@ -26,6 +26,20 @@
         .info-box { background: #eceff1; border-left: 4px solid #607d8b; padding: 12px; margin-bottom: 20px; border-radius: 4px; font-size: 0.9rem; color: #263238; }
         .speaker-info-display { margin-top: 10px; padding: 10px; background: white; border-radius: 6px; font-size: 0.85rem; color: #666; }
         .no-speaker-warning { color: #d97706; background: #fef3c7; padding: 10px; border-radius: 6px; margin-top: 10px; font-size: 0.9rem; }
+        .batch-count-section { margin-bottom: 20px; padding: 15px; background: #fff7ed; border-radius: 8px; border-left: 4px solid #f97316; }
+        .batch-count-section label { font-weight: 600; color: #9a3412; display: block; margin-bottom: 10px; }
+        .batch-count-input { width: 100%; padding: 10px; border: 1px solid #ddd; border-radius: 6px; font-size: 1rem; }
+        .btn-batch { background: linear-gradient(135deg, #f97316 0%, #ea580c 100%); color: white; border: none; }
+        .btn-batch:hover { box-shadow: 0 8px 25px rgba(249, 115, 22, 0.4); }
+        .button-group { display: flex; gap: 15px; margin-bottom: 20px; }
+        .button-group button { flex: 1; padding: 14px 24px; border: none; border-radius: 10px; font-size: 1.05rem; font-weight: 600; cursor: pointer; transition: all 0.3s ease; }
+        .batch-results { margin-top: 14px; }
+        .batch-item { display: flex; align-items: center; gap: 10px; padding: 10px 12px; background: white; border: 1px solid #e5e7eb; border-radius: 8px; margin-bottom: 8px; }
+        .batch-item audio { flex: 1; min-width: 150px; height: 36px; }
+        .batch-actions { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; flex-wrap: wrap; }
+        .btn-select-all, .btn-download-selected { padding: 6px 14px; border-radius: 6px; border: 1px solid #d1d5db; background: white; cursor: pointer; font-size: 0.85rem; }
+        .btn-download-selected { background: #607d8b; color: white; border-color: #607d8b; }
+        .selected-count { font-size: 0.85rem; color: #6b7280; }
     </style>
 </head>
 <body class="indextts-theme">
@@ -116,29 +130,90 @@
 
                 </div>
 
+                <!-- 高级参数（采样与情感强度，两种模式通用） -->
+                <details class="param-section" style="margin-top: 4px;">
+                    <summary style="font-weight: 600; cursor: pointer; color: #455a64;">⚙️ 高级参数（采样 / 情感强度）</summary>
+                    <div class="param-grid" style="margin-top: 12px;">
+                        <div class="param-item">
+                            <label for="temperature">temperature（多样性，默认0.8）</label>
+                            <input type="number" id="temperature" value="0.8" min="0.1" max="2.0" step="0.1">
+                        </div>
+                        <div class="param-item">
+                            <label for="topP">top_p（默认0.8）</label>
+                            <input type="number" id="topP" value="0.8" min="0.0" max="1.0" step="0.01">
+                        </div>
+                        <div class="param-item">
+                            <label for="topK">top_k（默认30，0表示不限）</label>
+                            <input type="number" id="topK" value="30" min="0" max="100" step="1">
+                        </div>
+                        <div class="param-item">
+                            <label for="emoAlpha">emo_alpha（情感强度，默认0.6，仅可控生成生效）</label>
+                            <input type="number" id="emoAlpha" value="0.6" min="0.0" max="1.0" step="0.1">
+                        </div>
+                    </div>
+                </details>
+
                 <div class="input-section">
                     <label for="textInput">生成文本</label>
                     <textarea id="textInput" placeholder="请输入要转换为语音的文本..."></textarea>
                 </div>
 
-                <button class="btn-generate indextts" id="generateBtn" onclick="generateTTS()">
-                    <span id="btnText">🎙️ 生成语音</span>
-                </button>
+                <!-- 批量生成数量设置 -->
+                <div class="batch-count-section">
+                    <label>🎲 批量生成数量</label>
+                    <input type="number" id="batchCount" class="batch-count-input" value="10" min="2" max="100" onblur="validateBatchCount()">
+                    <p style="font-size: 0.85rem; color: #666; margin-top: 8px;">一次生成多个音频变体，可选择最佳结果（2-100个）</p>
+                </div>
+
+                <!-- 按钮组 -->
+                <div class="button-group">
+                    <button class="btn-generate indextts" id="generateBtn" onclick="addToQueue()">
+                        <span id="btnText">🎙️ 生成语音</span>
+                    </button>
+                    <button class="btn-batch" id="batchGenerateBtn" onclick="batchGenerateTTS()">
+                        <span id="batchBtnText">🎲 批量生成</span>
+                    </button>
+                </div>
+                <p style="font-size: 0.85rem; color: #666; margin-top: 8px;">
+                    💡 点击"生成语音"提交单条任务到队列，"批量生成"提交多条任务到队列
+                </p>
+                <div style="margin-top: 10px;">
+                    <button class="btn-secondary" onclick="window.location.href='tasks.html'" style="background: #f0f0f0; color: #333; padding: 8px 16px; border: none; border-radius: 6px; cursor: pointer;">
+                        📋 查看任务队列
+                    </button>
+                </div>
 
                 <div id="resultSection" class="result-section" style="display: none;">
                     <h3>🎵 生成结果</h3>
-                    <audio id="audioPlayer" class="audio-player" controls></audio>
-                    <a id="downloadLink" class="btn-download" href="#" download><span>⬇️</span><span>下载音频</span></a>
+                    <div id="resultStatus" style="margin-bottom: 10px; padding: 10px; border-radius: 6px; font-size: 0.9rem;"></div>
+                    <audio id="audioPlayer" class="audio-player" controls style="display:none; width:100%;"></audio>
+                    <a id="downloadLink" class="btn-download" href="#" download style="display: none; margin-top: 10px;"><span>⬇️</span><span>下载音频</span></a>
+                </div>
+
+                <!-- 批量生成结果 -->
+                <div id="batchResultSection" class="result-section" style="display: none;">
+                    <h3>🎲 批量生成结果</h3>
+                    <div class="batch-actions">
+                        <button class="btn-select-all" onclick="toggleSelectAll()">全选/取消全选</button>
+                        <button class="btn-download-selected" onclick="downloadSelectedBatch()">⬇️ 下载选中</button>
+                        <span class="selected-count">已选择 <span id="selectedCount">0</span> 个</span>
+                    </div>
+                    <div id="batchResults" class="batch-results"></div>
                 </div>
             </div>
         </div>
     </div>
 
-    <script src="../assets/js/common.js"></script>
+    <script src="../assets/js/common.js?v=12"></script>
     <script>
         let currentMode = 'free';
         let selectedSpeakerId = null;
         let savedSpeakers = [];
+        let batchResults = [];
+        let selectedFiles = new Set();
+        let pollingInterval = null;
+        let pollingTaskId = null;
+        window.addEventListener('beforeunload', stopPolling);
 
         function onSwitchMode(event, mode) {
             currentMode = mode;
@@ -199,7 +274,7 @@
                 const apiUrl = `${VersTTS.API_BASE}/speakers`;
                 console.log('API URL:', apiUrl);
 
-                const response = await fetch(apiUrl);
+                const response = await VersTTS.apiFetch(apiUrl);
                 console.log('Response status:', response.status, response.ok);
 
                 if (response.ok) {
@@ -292,48 +367,252 @@
             return date.toLocaleDateString('zh-CN');
         }
 
-        async function generateTTS() {
-            console.log('generateTTS 被调用');
+        // ==================== 单次生成（加入任务队列） ====================
+        async function addToQueue() {
             const text = document.getElementById('textInput').value.trim();
-            console.log('文本:', text);
-            console.log('当前模式:', currentMode);
-            console.log('selectedSpeakerId:', selectedSpeakerId);
 
             if (!text) { VersTTS.showStatus('请输入生成文本', true); return; }
-            if (!selectedSpeakerId) {
-                console.error('没有选择说话人! selectedSpeakerId is null or empty');
-                VersTTS.showStatus('请选择说话人', true);
-                return;
-            }
+            if (!selectedSpeakerId) { VersTTS.showStatus('请选择说话人', true); return; }
 
-            const btn = document.getElementById('generateBtn');
-            const btnText = document.getElementById('btnText');
+            document.getElementById('audioPlayer').style.display = 'none';
+            document.getElementById('downloadLink').style.display = 'none';
+            document.getElementById('batchResultSection').style.display = 'none';
+            stopPolling();
+
+            const resultSection = document.getElementById('resultSection');
+            const resultStatus = document.getElementById('resultStatus');
+            resultSection.style.display = 'block';
+            resultStatus.innerHTML = '⏳ 任务已提交到队列，正在等待执行...';
+            resultStatus.style.background = '#ecfeff';
+            resultStatus.style.color = '#0e7490';
+            resultSection.scrollIntoView({ behavior: 'smooth' });
+
+            try {
+                const formData = buildRequestFormData();
+                const response = await VersTTS.apiFetch(`${VersTTS.API_BASE}/tasks/submit`, {
+                    method: 'POST',
+                    body: formData
+                });
+                const data = await response.json();
+
+                if (data.success) {
+                    const queueMsg = data.queue_position !== null && data.queue_position !== undefined ? ` (队列位置: ${data.queue_position + 1})` : '';
+                    VersTTS.showStatus(`已加入生成队列${queueMsg}，生成完成后将自动显示结果...`);
+                    startPollingTask(data.task_id);
+                } else {
+                    throw new Error(data.message || data.detail || '提交失败');
+                }
+            } catch (error) {
+                VersTTS.showStatus('提交任务失败: ' + error.message, true);
+            }
+        }
+
+        function buildRequestFormData() {
+            const formData = new FormData();
+            formData.append('text', document.getElementById('textInput').value.trim());
+            formData.append('model', 'indextts');
+            formData.append('mode', currentMode);
+            formData.append('speaker_id', selectedSpeakerId);
+            if (currentMode === 'controlled') {
+                const emotionText = document.getElementById('emotionText').value.trim();
+                if (emotionText) formData.append('emotion_text', emotionText);
+            }
+            // 进阶采样参数（高级参数区）
+            formData.append('temperature', document.getElementById('temperature').value);
+            formData.append('top_p', document.getElementById('topP').value);
+            formData.append('top_k', document.getElementById('topK').value);
+            formData.append('emo_alpha', document.getElementById('emoAlpha').value);
+            return formData;
+        }
+
+        // ==================== 任务事件订阅（SSE 实时通知 + 轮询兜底）====================
+        function startPollingTask(taskId) {
+            stopPolling();
+            pollingTaskId = taskId;
+            VersTTS.subscribeTask(taskId, {
+                onCompleted: (data) => { displayTaskResult(data); },
+                onFailed: (data) => {
+                    const resultStatus = document.getElementById('resultStatus');
+                    resultStatus.innerHTML = `❌ 生成失败: ${data.error_message || '未知错误'}`;
+                    resultStatus.style.background = '#ffebee';
+                    resultStatus.style.color = '#c62828';
+                    document.getElementById('generateBtn').disabled = false;
+                },
+                onProcessing: (data) => {
+                    const resultStatus = document.getElementById('resultStatus');
+                    const bt = data.batch_total || 0;
+                    const bc = data.batch_completed || 0;
+                    if (bt > 1) {
+                        resultStatus.innerHTML = `🔧 正在批量生成音频 (${bc}/${bt})，请稍候...`;
+                    } else {
+                        resultStatus.innerHTML = '🔧 正在生成音频，请稍候...';
+                    }
+                    resultStatus.style.background = '#fff3e0';
+                    resultStatus.style.color = '#e65100';
+                },
+                onQueued: (data) => {
+                    const resultStatus = document.getElementById('resultStatus');
+                    resultStatus.innerHTML = '⏳ 排队中，请稍候...';
+                    resultStatus.style.background = '#ecfeff';
+                    resultStatus.style.color = '#0e7490';
+                },
+                onError: (msg) => {
+                    const resultStatus = document.getElementById('resultStatus');
+                    resultStatus.innerHTML = `❌ 获取任务状态失败：${msg}<br>可前往 <a href="tasks.html">任务列表</a> 查看`;
+                    resultStatus.style.background = '#ffebee';
+                    resultStatus.style.color = '#c62828';
+                    document.getElementById('generateBtn').disabled = false;
+                }
+            });
+        }
+
+        function stopPolling() {
+            if (pollingTaskId) { VersTTS.unsubscribeTask(pollingTaskId); }
+            if (pollingInterval) { clearInterval(pollingInterval); pollingInterval = null; }
+            pollingTaskId = null;
+        }
+
+        function displayTaskResult(taskData) {
+            VersTTS.displayTaskResult(taskData, {
+                prefix: 'indextts',
+                onBatch: (data) => { displayBatchResults(data.batch_results); }
+            });
+        }
+
+        // ==================== 批量生成（提交到任务队列）====================
+        async function batchGenerateTTS() {
+            const text = document.getElementById('textInput').value.trim();
+            validateBatchCount();
+            const count = parseInt(document.getElementById('batchCount').value);
+
+            if (!text) { VersTTS.showStatus('请输入生成文本', true); return; }
+            if (!selectedSpeakerId) { VersTTS.showStatus('请选择说话人', true); return; }
+
+            const btn = document.getElementById('batchGenerateBtn');
+            const btnText = document.getElementById('batchBtnText');
             VersTTS.setButtonLoading(btn, btnText, true);
 
             try {
                 const formData = new FormData();
                 formData.append('text', text);
+                formData.append('model', 'indextts');
                 formData.append('mode', currentMode);
-                formData.append('clone_speaker_id', selectedSpeakerId);
-                console.log('发送 clone_speaker_id:', selectedSpeakerId);
-
+                formData.append('count', count);
+                formData.append('speaker_id', selectedSpeakerId);
                 if (currentMode === 'controlled') {
                     const emotionText = document.getElementById('emotionText').value.trim();
                     if (emotionText) formData.append('emotion_text', emotionText);
                 }
+                // 进阶采样参数（高级参数区）
+                formData.append('temperature', document.getElementById('temperature').value);
+                formData.append('top_p', document.getElementById('topP').value);
+                formData.append('top_k', document.getElementById('topK').value);
+                formData.append('emo_alpha', document.getElementById('emoAlpha').value);
 
-                const data = await VersTTS.postForm('/tts/indextts', formData);
+                const response = await VersTTS.apiFetch(`${VersTTS.API_BASE}/tts/batch/generate`, {
+                    method: 'POST',
+                    body: formData
+                });
+                const data = await response.json();
 
                 if (data.success) {
-                    VersTTS.showResult(data);
-                    VersTTS.showStatus('语音生成成功！');
+                    VersTTS.showStatus(`已提交批量生成任务到队列（数量: ${data.count || count}），请前往任务列表查看进度`);
+                    document.getElementById('batchResultSection').style.display = 'none';
                 } else {
-                    throw new Error(data.message || '生成失败');
+                    throw new Error(data.message || data.detail || '批量生成失败');
                 }
             } catch (error) {
-                VersTTS.showStatus('生成失败: ' + error.message, true);
+                VersTTS.showStatus('批量生成失败: ' + error.message, true);
             } finally {
                 VersTTS.setButtonLoading(btn, btnText, false);
+            }
+        }
+
+        function validateBatchCount() {
+            const input = document.getElementById('batchCount');
+            let value = parseInt(input.value);
+            if (isNaN(value)) value = 10;
+            if (value < 2) value = 2;
+            if (value > 100) value = 100;
+            input.value = value;
+        }
+
+        function displayBatchResults(results) {
+            const section = document.getElementById('batchResultSection');
+            const container = document.getElementById('batchResults');
+            section.style.display = 'block';
+            container.innerHTML = '';
+            batchResults = [];
+            selectedFiles = new Set();
+
+            if (!results || results.length === 0) {
+                container.innerHTML = '<p style="color:#666;">未生成任何音频</p>';
+                return;
+            }
+
+            results.forEach((r, i) => {
+                const url = r.url || r.audio_url || '';
+                if (!url) return;
+                const fullUrl = url.startsWith('http') ? url : `${VersTTS.API_BASE}${url}`;
+                batchResults.push({ index: i, url: fullUrl });
+                // 用 DOM API 属性赋值构建，避免 innerHTML 拼接 URL 带来的注入风险
+                const item = document.createElement('div');
+                item.className = 'batch-item';
+
+                const cb = document.createElement('input');
+                cb.type = 'checkbox';
+                cb.checked = true;
+                cb.dataset.index = i;
+                cb.addEventListener('change', updateSelectedCount);
+
+                const idx = document.createElement('span');
+                idx.style.cssText = 'color:#666;font-size:0.8rem;min-width:36px;';
+                idx.textContent = `#${i + 1}`;
+
+                const audio = document.createElement('audio');
+                audio.controls = true;
+                audio.src = fullUrl;
+
+                const link = document.createElement('a');
+                link.href = fullUrl;
+                link.className = 'btn-download';
+                link.download = '';
+                link.textContent = '⬇️ 下载';
+
+                item.append(cb, idx, audio, link);
+                container.appendChild(item);
+                selectedFiles.add(i);
+            });
+            updateSelectedCount();
+            section.scrollIntoView({ behavior: 'smooth' });
+        }
+
+        function updateSelectedCount() {
+            selectedFiles = new Set();
+            document.querySelectorAll('#batchResults input[type="checkbox"]').forEach(cb => {
+                if (cb.checked) selectedFiles.add(parseInt(cb.dataset.index));
+            });
+            document.getElementById('selectedCount').textContent = selectedFiles.size;
+        }
+
+        function toggleSelectAll() {
+            const boxes = document.querySelectorAll('#batchResults input[type="checkbox"]');
+            const allChecked = Array.from(boxes).every(b => b.checked);
+            boxes.forEach(cb => { cb.checked = !allChecked; });
+            updateSelectedCount();
+        }
+
+        async function downloadSelectedBatch() {
+            for (const idx of selectedFiles) {
+                const r = batchResults.find(b => b.index === idx);
+                if (r) {
+                    const a = document.createElement('a');
+                    a.href = r.url;
+                    a.download = `indextts_${idx + 1}.wav`;
+                    document.body.appendChild(a);
+                    a.click();
+                    document.body.removeChild(a);
+                }
             }
         }
 

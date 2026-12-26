@@ -95,9 +95,7 @@ async def tts_f5tts(
         # 保存音频
         audio_path = save_temp_audio(wav, sr, prefix="f5tts", text=use_gen_text)
 
-        # 清理临时参考音频
-        if is_temp and os.path.exists(ref_path):
-            os.remove(ref_path)
+        # 清理临时参考音频已移入 finally（评审 2567603 #70：异常路径残留）
 
         # 清理显存 - 防止内存泄漏
         if torch.cuda.is_available():
@@ -119,6 +117,18 @@ async def tts_f5tts(
                 audio_url=f"/audio/{audio_path.split('/')[-1]}",
                 sample_rate=sr
             )
+    except HTTPException:
+        # 评审 2567603 高危：主动抛出的 400/404 不得被通用 except 改写为 500
+        raise
     except Exception as e:
         system_logger.error(f"F5-TTS错误: {e}")
         raise HTTPException(status_code=500, detail=str(e))
+    finally:
+        # 评审 2567603 #70：临时参考音频清理移入 finally——
+        # infer 抛异常时 uploads/ 不残留
+        if is_temp and ref_path and os.path.exists(ref_path):
+            try:
+                os.remove(ref_path)
+            except OSError:
+                pass
+

@@ -2,7 +2,6 @@
 """
 TTS 引擎加载器模块
 注：cosyvoice/gptsovits/omnivoice/pilottts/fishspeech 走独立 HTTP 服务，此处仅保留本地 GPU 模型引擎
-音频内容校验相关函数见 backend.core.audio_utils
 """
 
 from .chattts_engine import get_chattts_model
@@ -24,5 +23,3 @@ __all__ = [
     'get_fireredtts2_model',
     'get_dotstts_model',
 ]
-
-# 注：fishspeech 走独立 HTTP 服务，不在主进程加载

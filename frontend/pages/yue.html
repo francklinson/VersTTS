@@ -1,0 +1,413 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>YuE2 歌曲生成 - VersTTS</title>
+    <link rel="icon" type="image/svg+xml" href="../assets/logo.svg">
+    <link rel="stylesheet" href="../assets/css/common.css?v=9">
+    <script src="../assets/js/common.js?v=12"></script>
+    <style>
+        .yue-theme { --primary-color: #e91e63; }
+        .btn-generate.yue { background: linear-gradient(135deg, #e91e63 0%, #ad1457 100%); }
+        .btn-generate.yue:hover { box-shadow: 0 8px 25px rgba(233, 30, 99, 0.4); }
+        .info-box { background: #fce4ec; border-left: 4px solid #e91e63; padding: 12px; margin-bottom: 20px; border-radius: 4px; font-size: 0.9rem; color: #880e4f; }
+        .lyrics-section { margin-bottom: 20px; padding: 15px; background: #fafafa; border-radius: 8px; }
+        .lyrics-section label { font-weight: 600; color: #880e4f; display: block; margin-bottom: 8px; }
+        .lyrics-textarea { width: 100%; min-height: 180px; padding: 12px; border: 1px solid #ddd; border-radius: 6px; font-size: 0.95rem; font-family: inherit; resize: vertical; }
+        .lyrics-textarea:focus { outline: none; border-color: #e91e63; }
+        .style-input { width: 100%; padding: 12px; border: 1px solid #ddd; border-radius: 6px; font-size: 0.95rem; }
+        .style-input:focus { outline: none; border-color: #e91e63; }
+        .upload-tip { color: #999; font-size: 0.85rem; margin-top: 6px; }
+        .param-section { margin-bottom: 20px; padding: 15px; background: #fafafa; border-radius: 8px; }
+        .param-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 15px; }
+        .param-item { display: flex; flex-direction: column; }
+        .param-item label { font-size: 0.9rem; color: #666; margin-bottom: 5px; font-weight: 500; }
+        .param-item select, .param-item input[type="number"] { padding: 10px; border: 1px solid #ddd; border-radius: 6px; font-size: 0.95rem; }
+        .result-section { margin-top: 20px; }
+        .queue-gen-status { padding: 12px; border-radius: 6px; margin-bottom: 15px; font-size: 0.95rem; display: none; }
+        /* ---------- 面向非专业用户的辅助 UI ---------- */
+        .chip-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+        .chip { padding: 6px 14px; border-radius: 16px; border: 1px solid #e91e63; color: #ad1457; background: white; cursor: pointer; font-size: 0.85rem; transition: all 0.2s; user-select: none; }
+        .chip:hover { background: #fce4ec; }
+        .chip.active { background: #e91e63; color: white; }
+        .chip-group-label { font-size: 0.8rem; color: #999; margin: 10px 0 0 0; }
+        .example-card { margin-top: 12px; padding: 12px; background: white; border: 1px dashed #e91e63; border-radius: 8px; cursor: pointer; transition: all 0.2s; }
+        .example-card:hover { background: #fce4ec; }
+        .example-card .ex-title { font-weight: 600; color: #ad1457; font-size: 0.9rem; }
+        .example-card .ex-desc { color: #666; font-size: 0.83rem; margin-top: 4px; line-height: 1.5; }
+        .tip-pop { position: relative; display: inline-block; margin-left: 6px; cursor: help; }
+        .tip-pop .tip-icon { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; border-radius: 50%; background: #e91e63; color: white; font-size: 0.7rem; font-weight: bold; }
+        .tip-pop .tip-text { display: none; position: absolute; bottom: 130%; left: 50%; transform: translateX(-50%); width: 260px; background: #4a148c; color: white; padding: 10px 12px; border-radius: 8px; font-size: 0.8rem; line-height: 1.6; font-weight: normal; z-index: 100; box-shadow: 0 4px 12px rgba(0,0,0,0.3); }
+        .tip-pop .tip-text::after { content: ''; position: absolute; top: 100%; left: 50%; transform: translateX(-50%); border: 6px solid transparent; border-top-color: #4a148c; }
+        .tip-pop:hover .tip-text { display: block; }
+        .mode-help { font-size: 0.82rem; color: #666; margin-top: 6px; line-height: 1.5; padding: 8px 10px; background: white; border-radius: 6px; }
+    </style>
+</head>
+<body class="yue-theme">
+    <div class="sound-waves">
+        <div class="wave-bar"></div><div class="wave-bar"></div><div class="wave-bar"></div><div class="wave-bar"></div><div class="wave-bar"></div>
+        <div class="wave-bar"></div><div class="wave-bar"></div><div class="wave-bar"></div><div class="wave-bar"></div><div class="wave-bar"></div>
+        <div class="wave-bar"></div><div class="wave-bar"></div><div class="wave-bar"></div><div class="wave-bar"></div><div class="wave-bar"></div>
+        <div class="wave-bar"></div><div class="wave-bar"></div><div class="wave-bar"></div><div class="wave-bar"></div><div class="wave-bar"></div>
+    </div>
+    <div class="floating-notes">
+        <div class="note">♪</div><div class="note">♫</div><div class="note">♬</div><div class="note">♭</div>
+        <div class="note">♮</div><div class="note">♯</div><div class="note">𝎼</div><div class="note">𝄢</div>
+    </div>
+
+    <div class="app-container">
+        <div class="header-actions">
+            <div class="health-status">
+                <div class="health-dot online" id="healthDot"></div>
+                <span id="healthText">在线</span>
+            </div>
+        </div>
+        <div class="container">
+            <a href="../index.html" class="nav-back">← 返回模型列表</a>
+            <header>
+                <h1>🎼 YuE2</h1>
+                <p>歌词 + 风格 → 完整歌曲（人声 + 伴奏，48kHz 立体声）</p>
+            </header>
+            <div class="main-interface">
+                <div class="model-badge"><span>🎼</span><span>YuE2</span></div>
+
+                <div class="info-box">
+                    💡 YuE2 是<strong>歌曲生成</strong>模型：先根据歌词和风格谱写可编辑的旋律+和弦乐谱，
+                    再渲染成带人声和伴奏的完整歌曲。输入是<strong>歌词</strong>而非朗读文本。<br>
+                    <span style="font-size:0.85rem;color:#ad1457">一条整首歌生成约 30-60 秒（首次需加载模型，可能耗时 15-25 秒）</span>
+                </div>
+
+                <div id="statusMessage" class="status-message"></div>
+
+                <!-- 1. 风格描述 -->
+                <div class="lyrics-section">
+                    <label>① 你想要一首什么样的歌？
+                        <span class="tip-pop"><span class="tip-icon">?</span>
+                            <span class="tip-text">用大白话描述你想要的感觉就行：唱什么语言、什么曲风、男声还是女声、用什么乐器伴奏、快歌还是慢歌。下面的标签点一点就能拼出来，不用自己想词。</span>
+                        </span>
+                    </label>
+                    <input type="text" id="styleInput" class="style-input"
+                           placeholder="点下面的标签拼出描述，或自己输入，如：中文, 民谣, 女声, 木吉他, 慢歌"
+                           value="">
+                    <div class="upload-tip">💡 不确定怎么写？从下面五组标签里各挑一个，点击即可自动拼进上方描述框</div>
+
+                    <div class="chip-group-label">语言</div>
+                    <div class="chip-row" data-group="lang">
+                        <span class="chip" onclick="toggleChip(this, '中文')">中文</span>
+                        <span class="chip" onclick="toggleChip(this, 'English')">英文</span>
+                        <span class="chip" onclick="toggleChip(this, '粤语')">粤语</span>
+                        <span class="chip" onclick="toggleChip(this, 'Japanese')">日文</span>
+                        <span class="chip" onclick="toggleChip(this, 'Korean')">韩文</span>
+                    </div>
+                    <div class="chip-group-label">曲风（什么感觉的歌）</div>
+                    <div class="chip-row" data-group="genre">
+                        <span class="chip" onclick="toggleChip(this, '民谣')">民谣（清新安静）</span>
+                        <span class="chip" onclick="toggleChip(this, '流行')">流行（朗朗上口）</span>
+                        <span class="chip" onclick="toggleChip(this, '摇滚')">摇滚（有力量）</span>
+                        <span class="chip" onclick="toggleChip(this, '抒情慢歌')">抒情慢歌（深情）</span>
+                        <span class="chip" onclick="toggleChip(this, '儿歌')">儿歌（活泼可爱）</span>
+                        <span class="chip" onclick="toggleChip(this, '爵士')">爵士（慵懒优雅）</span>
+                        <span class="chip" onclick="toggleChip(this, '电子')">电子（动感）</span>
+                        <span class="chip" onclick="toggleChip(this, '古风')">古风（中国风）</span>
+                    </div>
+                    <div class="chip-group-label">人声（谁来唱）</div>
+                    <div class="chip-row" data-group="vocal">
+                        <span class="chip" onclick="toggleChip(this, '温柔女声')">温柔女声</span>
+                        <span class="chip" onclick="toggleChip(this, '爽朗女声')">爽朗女声</span>
+                        <span class="chip" onclick="toggleChip(this, '深情男声')">深情男声</span>
+                        <span class="chip" onclick="toggleChip(this, '沧桑男声')">沧桑男声</span>
+                        <span class="chip" onclick="toggleChip(this, '童声')">童声</span>
+                        <span class="chip" onclick="toggleChip(this, '合唱')">合唱</span>
+                    </div>
+                    <div class="chip-group-label">伴奏乐器</div>
+                    <div class="chip-row" data-group="instr">
+                        <span class="chip" onclick="toggleChip(this, '钢琴')">钢琴</span>
+                        <span class="chip" onclick="toggleChip(this, '木吉他')">木吉他</span>
+                        <span class="chip" onclick="toggleChip(this, '电吉他')">电吉他</span>
+                        <span class="chip" onclick="toggleChip(this, '弦乐')">弦乐</span>
+                        <span class="chip" onclick="toggleChip(this, '鼓点')">鼓点</span>
+                        <span class="chip" onclick="toggleChip(this, '电子合成器')">电子合成器</span>
+                        <span class="chip" onclick="toggleChip(this, '口琴')">口琴</span>
+                    </div>
+                    <div class="chip-group-label">节奏快慢</div>
+                    <div class="chip-row" data-group="tempo">
+                        <span class="chip" onclick="toggleChip(this, '慢歌 70 BPM')">慢歌（70 BPM）</span>
+                        <span class="chip" onclick="toggleChip(this, '中等 90 BPM')">中等（90 BPM）</span>
+                        <span class="chip" onclick="toggleChip(this, '快歌 120 BPM')">快歌（120 BPM）</span>
+                    </div>
+
+                    <div class="upload-tip" style="margin-top:14px">🎁 或者直接点一个示例，一键填好风格和歌词：</div>
+                    <div class="example-card" onclick="applyExample('folk')">
+                        <div class="ex-title">🌿 温暖治愈系中文民谣（点我试试）</div>
+                        <div class="ex-desc">风格：中文, 民谣, 温柔女声, 木吉他, 慢歌 82 BPM<br>歌词：关于夜晚、灯光和心事的一首小诗</div>
+                    </div>
+                    <div class="example-card" onclick="applyExample('rock')">
+                        <div class="ex-title">⚡ 力量感中文摇滚</div>
+                        <div class="ex-desc">风格：中文, 摇滚, 沧桑男声, 电吉他, 鼓点, 快歌 128 BPM<br>歌词：关于出发和远方的呐喊</div>
+                    </div>
+                    <div class="example-card" onclick="applyExample('child')">
+                        <div class="ex-title">🎈 活泼中文儿歌</div>
+                        <div class="ex-desc">风格：中文, 儿歌, 童声, 钢琴, 中等 100 BPM<br>歌词：关于小星星和月亮的童趣短句</div>
+                    </div>
+                </div>
+
+                <!-- 2. 歌词 -->
+                <div class="lyrics-section">
+                    <label>② 歌词（写你想让它唱出来的内容）
+                        <span class="tip-pop"><span class="tip-icon">?</span>
+                            <span class="tip-text">把你想让 AI 唱的话直接打进去。用 [Verse]（主歌，讲故事的部分）和 [Chorus]（副歌，重复的高潮部分）把歌词分成几段，AI 会按这个结构谱曲。不会写？点上面的示例卡片一键填好。</span>
+                        </span>
+                    </label>
+                    <div class="upload-tip" style="margin-bottom:8px">💡 常用段落标记：<b>[Intro]</b> 前奏 · <b>[Verse]</b> 主歌（讲故事）· <b>[Chorus]</b> 副歌（高潮，最抓耳）· <b>[Bridge]</b> 过渡段 · <b>[Outro]</b> 尾声</div>
+                    <textarea id="lyricsInput" class="lyrics-textarea" oninput="updateLyricsHint()"
+                              placeholder="[Verse]&#10;夜色轻轻落在窗台&#10;灯光把影子拉开&#10;&#10;[Chorus]&#10;把心事唱成一首歌&#10;让风带走所有沉默"></textarea>
+                    <div class="upload-tip" id="lyricsHint">歌词决定歌曲结构与时长（通常 30~60 秒）；段落标记帮助模型安排前奏/主歌/副歌</div>
+                </div>
+
+                <!-- 3. 参数 -->
+                <div class="param-section">
+                    <div class="param-grid">
+                        <div class="param-item">
+                            <label for="cotSelect">AI 怎么谱曲？
+                                <span class="tip-pop"><span class="tip-icon">?</span>
+                                    <span class="tip-text">这项控制 AI 作曲的“自由度”。新手保持默认（自动作曲）即可，不用改。</span>
+                                </span>
+                            </label>
+                            <select id="cotSelect">
+                                <option value="full" selected>自动作曲（推荐）</option>
+                                <option value="melody">只定旋律，伴奏自由发挥</option>
+                                <option value="off">不规划乐谱，完全即兴</option>
+                            </select>
+                            <div class="mode-help" id="cotHelp"></div>
+                        </div>
+                        <div class="param-item">
+                            <label for="seedInput">随机种子（可选）
+                                <span class="tip-pop"><span class="tip-icon">?</span>
+                                    <span class="tip-text">填了同一个数字，每次生成的歌就完全一样（方便复现分享）；留空则每次都是新的一首。</span>
+                                </span>
+                            </label>
+                            <input type="number" id="seedInput" placeholder="留空 = 每次生成不同的歌" min="0">
+                        </div>
+                    </div>
+                </div>
+
+                <button class="btn-generate yue" id="generateBtn" onclick="addToQueue()">
+                    <span id="btnText">🎼 生成歌曲</span>
+                </button>
+
+                <div id="resultSection" class="result-section" style="display:none;">
+                    <div id="queueGenStatus" class="queue-gen-status"></div>
+                    <audio controls id="audioPlayer" style="width:100%; display:none;"></audio>
+                    <a id="downloadLink" href="#" download style="display:none;" class="btn-download">⬇ 下载歌曲</a>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let pollingTaskId = null;
+        let pollingInterval = null;
+
+        // ---------- 面向非专业用户的辅助逻辑 ----------
+
+        // 点击标签：拼进风格描述框（再次点击同一标签则移除）
+        function toggleChip(chip, text) {
+            const input = document.getElementById('styleInput');
+            const parts = input.value.split(',').map(s => s.trim()).filter(Boolean);
+            const idx = parts.indexOf(text);
+            if (idx >= 0) {
+                parts.splice(idx, 1);
+                chip.classList.remove('active');
+            } else {
+                parts.push(text);
+                chip.classList.add('active');
+            }
+            input.value = parts.join(', ');
+        }
+
+        // 一键示例：填好风格 + 歌词，并同步标签高亮状态
+        const EXAMPLES = {
+            folk: {
+                style: '中文, 民谣, 温柔女声, 木吉他, 慢歌 82 BPM',
+                lyrics: '[Verse]\n夜色轻轻落在窗台\n灯光把影子拉开\n想你的时候不说话\n让月亮替我告白\n\n[Chorus]\n把心事唱成一首歌\n让风带走所有沉默\n如果思念有颜色\n一定是窗前这盏灯火'
+            },
+            rock: {
+                style: '中文, 摇滚, 沧桑男声, 电吉他, 鼓点, 快歌 128 BPM',
+                lyrics: '[Verse]\n背起行囊离开熟悉的地方\n公路尽头是未知的光\n别人笑我总是那么倔强\n可我心里有一团火烧得滚烫\n\n[Chorus]\n出发吧 别回头\n风再大也要往前走\n这一路唱着自由\n把命运踩在脚下的怒吼'
+            },
+            child: {
+                style: '中文, 儿歌, 童声, 钢琴, 中等 100 BPM',
+                lyrics: '[Verse]\n小星星呀眨眼睛\n挂在夜空亮晶晶\n月亮船儿摇啊摇\n载着我的小梦想\n\n[Chorus]\n啦啦啦 啦啦啦\n星星月亮是一家\n闭上眼睛数一数\n梦里开满小红花'
+            }
+        };
+
+        function applyExample(key) {
+            const ex = EXAMPLES[key];
+            if (!ex) return;
+            document.getElementById('styleInput').value = ex.style;
+            document.getElementById('lyricsInput').value = ex.lyrics;
+            syncChipActive();
+            VersTTS.showStatus('已填入示例，可以直接点「🎼 生成歌曲」，也可以改成自己的内容', false);
+        }
+
+        // 根据当前描述框内容刷新所有标签的选中高亮
+        function syncChipActive() {
+            const parts = document.getElementById('styleInput').value.split(',').map(s => s.trim());
+            document.querySelectorAll('.chip').forEach(chip => {
+                const text = chip.getAttribute('onclick').match(/'([^']+)'/)[1];
+                chip.classList.toggle('active', parts.includes(text));
+            });
+        }
+
+        // CoT 模式的通俗解释
+        const COT_HELP = {
+            full: '🎼 AI 会先写出完整的乐谱（旋律+和弦），再照着演奏——歌曲结构最规整，适合大多数情况，新手选这个就对了。',
+            melody: '🎵 AI 只定人声的旋律线条，伴奏乐器即兴发挥——伴奏更灵活多样，适合想保留歌手旋律的翻唱场景。',
+            off: '🌀 不提前写谱，AI 边唱边发挥——结果最有不确定性，每次差异较大，适合想碰运气的玩家。'
+        };
+        function updateCotHelp() {
+            const v = document.getElementById('cotSelect').value;
+            document.getElementById('cotHelp').textContent = COT_HELP[v] || '';
+        }
+        document.getElementById('cotSelect').addEventListener('change', updateCotHelp);
+        updateCotHelp();
+        // 用户手动改描述框时同步标签高亮
+        document.getElementById('styleInput').addEventListener('input', syncChipActive);
+
+        // ---------- 任务提交与轮询 ----------
+        // 收集参数并校验
+        function collectParams() {
+            const style = document.getElementById('styleInput').value.trim();
+            const lyrics = document.getElementById('lyricsInput').value.trim();
+            if (!style) { VersTTS.showStatus('请填写风格描述', true); return null; }
+            if (!lyrics) { VersTTS.showStatus('请填写歌词', true); return null; }
+            const params = {
+                model: 'yue',
+                mode: document.getElementById('cotSelect').value,   // cot: full/melody/off
+                text: lyrics,                                       // 歌词走任务 text 字段
+                style: style,
+            };
+            const seed = document.getElementById('seedInput').value.trim();
+            if (seed !== '') params.seed = seed;
+            return params;
+        }
+
+        // 加入任务队列（单条）
+        async function addToQueue() {
+            const params = collectParams();
+            if (!params) return;
+            // 队列机制：提交后不锁按钮，进度反馈交给 startPollingTask 的状态条
+            try {
+                const formData = new FormData();
+                Object.entries(params).forEach(([k, v]) => formData.append(k, v));
+                const response = await VersTTS.apiFetch(`${VersTTS.API_BASE}/tasks/submit`, {
+                    method: 'POST', body: formData
+                });
+                const data = await response.json();
+                if (data.success) {
+                    const queueMsg = data.queue_position !== null ? ` (队列位置: ${data.queue_position + 1})` : '';
+                    VersTTS.showStatus(`已加入生成队列${queueMsg}，完成后将自动播放...`);
+                    startPollingTask(data.task_id);
+                } else {
+                    throw new Error(data.message || '提交失败');
+                }
+            } catch (error) {
+                VersTTS.showStatus('提交任务失败: ' + error.message, true);
+            }
+        }
+
+        function startPollingTask(taskId) {
+            stopPollingTask();
+            pollingTaskId = taskId;
+            const resultSection = document.getElementById('resultSection');
+            const audioPlayer = document.getElementById('audioPlayer');
+            const downloadLink = document.getElementById('downloadLink');
+            if (audioPlayer) audioPlayer.style.display = 'none';
+            if (downloadLink) downloadLink.style.display = 'none';
+            resultSection.style.display = 'block';
+            const statusEl = document.getElementById('queueGenStatus');
+            statusEl.style.display = 'block';
+            statusEl.style.background = '#e3f2fd';
+            statusEl.style.color = '#1565c0';
+            statusEl.innerHTML = '⏳ 任务已提交到队列，正在等待执行...';
+            resultSection.scrollIntoView({ behavior: 'smooth' });
+
+            VersTTS.subscribeTask(taskId, {
+                onCompleted: (data) => { displayTaskResult(data); },
+                onFailed: (data) => {
+                    statusEl.innerHTML = '❌ 生成失败: ' + (data.error_message || '未知错误');
+                    statusEl.style.background = '#ffebee';
+                    statusEl.style.color = '#c62828';
+                    VersTTS.showStatus('生成失败: ' + (data.error_message || ''), true);
+                },
+                onProcessing: (data) => {
+                    statusEl.innerHTML = '🎼 正在谱写乐谱并生成歌曲，请稍候（整首歌约 30-60 秒，首次需加载模型）...';
+                    statusEl.style.background = '#fff3e0';
+                    statusEl.style.color = '#e65100';
+                },
+                onQueued: (data) => {
+                    statusEl.innerHTML = '⏳ 排队中，请稍候...';
+                    statusEl.style.background = '#fce4ec';
+                    statusEl.style.color = '#ad1457';
+                },
+                onError: (msg) => {
+                    statusEl.innerHTML = `⚠️ 获取任务状态失败：${msg}<br>可前往 <a href="tasks.html">任务列表</a> 查看`;
+                    statusEl.style.background = '#ffebee';
+                    statusEl.style.color = '#c62828';
+                }
+            });
+        }
+
+        function stopPollingTask() {
+            if (pollingTaskId) { VersTTS.unsubscribeTask(pollingTaskId); }
+            if (pollingInterval) { clearInterval(pollingInterval); pollingInterval = null; }
+            pollingTaskId = null;
+        }
+
+        // 歌词长度实时提示：超过阈值时预警可能截断
+        function updateLyricsHint() {
+            const text = document.getElementById('lyricsInput').value;
+            const hint = document.getElementById('lyricsHint');
+            // 经验阈值：模型上下文 24576 token，一段完整主歌+副歌（约 8-16 行）最稳
+            const lines = text.split('\n').filter(l => l.trim() && !l.trim().startsWith('[')).length;
+            const chars = text.replace(/\[.*?\]/g, '').replace(/\s/g, '').length;
+            if (lines > 24 || chars > 220) {
+                hint.innerHTML = `⚠️ 歌词偏长（约 ${lines} 行 / ${chars} 字），生成的歌可能<strong>唱不完就被截断</strong>，听起来就像“和歌词对不上”。建议精简到 8~16 行，或分两次生成`;
+                hint.style.color = '#c62828';
+            } else if (lines >= 16 || chars >= 150) {
+                hint.innerHTML = `📝 当前约 ${lines} 行 / ${chars} 字，篇幅适中偏长，建议控制段落数量（1-2 段主歌+副歌最稳）`;
+                hint.style.color = '#e65100';
+            } else {
+                hint.innerHTML = '歌词决定歌曲结构与时长（通常 30~60 秒）；段落标记帮助模型安排前奏/主歌/副歌';
+                hint.style.color = '';
+            }
+        }
+
+        function displayTaskResult(taskData) {
+            VersTTS.displayTaskResult(taskData, { prefix: 'yue' });
+            const statusEl = document.getElementById('queueGenStatus');
+            statusEl.style.display = 'none';
+            // 截断警告：歌曲没唱完就停了 = 后面的歌词“消失”
+            const result = taskData.result || taskData;
+            if (result && result.truncated) {
+                const dur = result.duration ? `（实际生成 ${Math.round(result.duration)} 秒）` : '';
+                const warn = document.getElementById('truncWarning') || document.createElement('div');
+                warn.id = 'truncWarning';
+                warn.className = 'queue-gen-status';
+                warn.style.cssText = 'background:#ffebee;color:#c62828;margin-top:8px;';
+                warn.innerHTML = `⚠️ 歌曲被截断${dur}：歌词太长，AI 只唱到了一半就到时长上限。后面几段歌词没有唱出来。<br>👉 解决办法：<b>精简歌词</b>（删掉部分段落，保留 1 段主歌+1 段副歌），或<b>把长歌词拆成两首歌分别生成</b>`;
+                document.getElementById('resultSection').appendChild(warn);
+            } else {
+                const old = document.getElementById('truncWarning');
+                if (old) old.remove();
+            }
+        }
+
+        // 初始化（先检查登录状态）
+        if (VersTTS.checkAuth()) {
+            VersTTS.checkHealth();
+        }
+    </script>
+</body>
+</html>

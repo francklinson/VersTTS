@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>OpenVoice - VersTTS</title>
     <link rel="icon" type="image/svg+xml" href="../assets/logo.svg">
-    <link rel="stylesheet" href="../assets/css/common.css?v=7">
+    <link rel="stylesheet" href="../assets/css/common.css?v=9">
     <style>
         .openvoice-theme { --primary-color: #00bcd4; }
         .btn-generate.openvoice { background: linear-gradient(135deg, #00bcd4 0%, #0097a7 100%); }
@@ -97,32 +97,41 @@
                             <label for="speed">语速 (Speed)</label>
                             <input type="number" id="speed" value="1.0" min="0.5" max="2.0" step="0.1">
                         </div>
+                        <div class="param-item">
+                            <label for="tau">音色转换强度 (Tau)</label>
+                            <input type="number" id="tau" value="0.3" min="0.0" max="1.0" step="0.1">
+                            <small style="color: #666; margin-top: 4px;">越大越接近参考音色</small>
+                        </div>
                     </div>
                 </div>
 
-                <button class="btn-generate openvoice" id="generateBtn" onclick="generateTTS()">
+                <button class="btn-generate openvoice" id="generateBtn" onclick="addToQueue()">
                     <span id="btnText">🎙️ 生成语音</span>
                 </button>
 
                 <div id="resultSection" class="result-section" style="display: none;">
                     <h3>🎵 生成结果</h3>
-                    <audio id="audioPlayer" class="audio-player" controls></audio>
-                    <a id="downloadLink" class="btn-download" href="#" download><span>⬇️</span><span>下载音频</span></a>
+                    <div id="resultStatus" style="margin-bottom: 10px; padding: 10px; border-radius: 6px; font-size: 0.9rem;"></div>
+                    <audio id="audioPlayer" class="audio-player" controls style="display:none; width:100%;"></audio>
+                    <a id="downloadLink" class="btn-download" href="#" download style="display: none; margin-top: 10px;"><span>⬇️</span><span>下载音频</span></a>
                 </div>
             </div>
         </div>
     </div>
 
-    <script src="../assets/js/common.js"></script>
+    <script src="../assets/js/common.js?v=12"></script>
     <script src="../speaker.js"></script>
     <script>
         let selectedSpeakerId = null;
         let savedSpeakers = [];
+        let pollingInterval = null;
+        let pollingTaskId = null;
+        window.addEventListener('beforeunload', stopPolling);
 
         // 加载说话人列表
         async function loadSpeakers() {
             try {
-                const response = await fetch(`${VersTTS.API_BASE}/speakers`);
+                const response = await VersTTS.apiFetch(`${VersTTS.API_BASE}/speakers`);
                 if (response.ok) {
                     const data = await response.json();
                     if (data.success) {
@@ -186,44 +195,99 @@
             return date.toLocaleDateString('zh-CN');
         }
 
-        async function generateTTS() {
+        async function addToQueue() {
             const text = document.getElementById('textInput').value.trim();
-            const style = document.getElementById('style').value;
-            const speed = document.getElementById('speed').value;
 
-            if (!text) { 
-                VersTTS.showStatus('请输入生成文本', true); 
-                return; 
-            }
-            if (!selectedSpeakerId) { 
-                VersTTS.showStatus('请选择说话人', true); 
-                return; 
-            }
+            if (!text) { VersTTS.showStatus('请输入生成文本', true); return; }
+            if (!selectedSpeakerId) { VersTTS.showStatus('请选择说话人', true); return; }
 
-            const btn = document.getElementById('generateBtn');
-            const btnText = document.getElementById('btnText');
-            VersTTS.setButtonLoading(btn, btnText, true);
+            document.getElementById('audioPlayer').style.display = 'none';
+            document.getElementById('downloadLink').style.display = 'none';
+            stopPolling();
+
+            const resultSection = document.getElementById('resultSection');
+            const resultStatus = document.getElementById('resultStatus');
+            resultSection.style.display = 'block';
+            resultStatus.innerHTML = '⏳ 任务已提交到队列，正在等待执行...';
+            resultStatus.style.background = '#ecfeff';
+            resultStatus.style.color = '#0e7490';
+            resultSection.scrollIntoView({ behavior: 'smooth' });
 
             try {
-                const formData = new FormData();
-                formData.append('text', text);
-                formData.append('clone_speaker_id', selectedSpeakerId);
-                formData.append('style', style);
-                formData.append('speed', speed);
-
-                const data = await VersTTS.postForm('/tts/openvoice', formData);
+                const formData = buildRequestFormData();
+                const response = await VersTTS.apiFetch(`${VersTTS.API_BASE}/tasks/submit`, {
+                    method: 'POST',
+                    body: formData
+                });
+                const data = await response.json();
 
                 if (data.success) {
-                    VersTTS.showResult(data);
-                    VersTTS.showStatus('语音生成成功！');
+                    const queueMsg = data.queue_position !== null && data.queue_position !== undefined ? ` (队列位置: ${data.queue_position + 1})` : '';
+                    VersTTS.showStatus(`已加入生成队列${queueMsg}，生成完成后将自动显示结果...`);
+                    startPollingTask(data.task_id);
                 } else {
-                    throw new Error(data.message || '生成失败');
+                    throw new Error(data.message || data.detail || '提交失败');
                 }
             } catch (error) {
-                VersTTS.showStatus('生成失败: ' + error.message, true);
-            } finally {
-                VersTTS.setButtonLoading(btn, btnText, false);
+                VersTTS.showStatus('提交任务失败: ' + error.message, true);
             }
+        }
+
+        function buildRequestFormData() {
+            const formData = new FormData();
+            formData.append('text', document.getElementById('textInput').value.trim());
+            formData.append('model', 'openvoice');
+            formData.append('mode', 'clone');
+            formData.append('speaker_id', selectedSpeakerId);
+            formData.append('style', document.getElementById('style').value);
+            formData.append('speed', document.getElementById('speed').value);
+            formData.append('tau', document.getElementById('tau').value);
+            return formData;
+        }
+
+        // ==================== 任务事件订阅（SSE 实时通知 + 轮询兜底）====================
+        function startPollingTask(taskId) {
+            stopPolling();
+            pollingTaskId = taskId;
+            VersTTS.subscribeTask(taskId, {
+                onCompleted: (data) => { displayTaskResult(data); },
+                onFailed: (data) => {
+                    const resultStatus = document.getElementById('resultStatus');
+                    resultStatus.innerHTML = `❌ 生成失败: ${data.error_message || '未知错误'}`;
+                    resultStatus.style.background = '#ffebee';
+                    resultStatus.style.color = '#c62828';
+                    document.getElementById('generateBtn').disabled = false;
+                },
+                onProcessing: (data) => {
+                    const resultStatus = document.getElementById('resultStatus');
+                    resultStatus.innerHTML = '🔧 正在生成音频，请稍候...';
+                    resultStatus.style.background = '#fff3e0';
+                    resultStatus.style.color = '#e65100';
+                },
+                onQueued: (data) => {
+                    const resultStatus = document.getElementById('resultStatus');
+                    resultStatus.innerHTML = '⏳ 排队中，请稍候...';
+                    resultStatus.style.background = '#ecfeff';
+                    resultStatus.style.color = '#0e7490';
+                },
+                onError: (msg) => {
+                    const resultStatus = document.getElementById('resultStatus');
+                    resultStatus.innerHTML = `❌ 获取任务状态失败：${msg}<br>可前往 <a href="tasks.html">任务列表</a> 查看`;
+                    resultStatus.style.background = '#ffebee';
+                    resultStatus.style.color = '#c62828';
+                    document.getElementById('generateBtn').disabled = false;
+                }
+            });
+        }
+
+        function stopPolling() {
+            if (pollingTaskId) { VersTTS.unsubscribeTask(pollingTaskId); }
+            if (pollingInterval) { clearInterval(pollingInterval); pollingInterval = null; }
+            pollingTaskId = null;
+        }
+
+        function displayTaskResult(taskData) {
+            VersTTS.displayTaskResult(taskData, { prefix: 'openvoice' });
         }
 
         document.addEventListener('DOMContentLoaded', () => {

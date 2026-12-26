@@ -484,8 +484,7 @@ def save_report(
         writer.writerow(["id", "text", "status", "audio_file"])
         for t in tasks:
             audio_file = os.path.basename(t.audio_path) if t.audio_path else ""
-            text = t.text.replace('"', '""')
-            writer.writerow([t.id, text, t.status, audio_file])
+            writer.writerow([t.id, t.text, t.status, audio_file])
     
     return report_path, csv_path
 

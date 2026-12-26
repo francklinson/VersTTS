@@ -17,6 +17,8 @@
 *.css  text eol=lf
 *.js   text eol=lf
 *.ts   text eol=lf
+# .gitignore 也声明为 LF：曾因整文件 CRLF→LF 重写产生 221 行噪音 diff
+*.gitignore text eol=lf
 
 # Windows 专用脚本保留 CRLF
 *.bat  text eol=crlf

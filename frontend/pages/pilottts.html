@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>PilotTTS - VersTTS</title>
     <link rel="icon" type="image/svg+xml" href="../assets/logo.svg">
-    <link rel="stylesheet" href="../assets/css/common.css?v=7">
+    <link rel="stylesheet" href="../assets/css/common.css?v=9">
     <style>
         .pilot-theme { --primary-color: #00bcd4; }
         .btn-generate.pilottts { background: linear-gradient(135deg, #00bcd4 0%, #00838f 100%); }
@@ -226,17 +226,15 @@
         </div>
     </div>
 
-    <script src="../assets/js/common.js"></script>
-    <script src="../assets/js/polling.js"></script>
+    <script src="../assets/js/common.js?v=12"></script>
+    <script src="../assets/js/polling.js?v=11"></script>
     <script>
-        document.addEventListener('visibilitychange', () => {
-            if (document.hidden) { stopPolling(); } else if (pollingTaskId) { startPollingTask(pollingTaskId); }
-        });
+        // 不在 visibilitychange 里停轮询（切标签页会丢 SSE+轮询且无法恢复，详见 common.js 说明）
         window.addEventListener('beforeunload', stopPolling);
 
         let currentMode = 'voice_clone';
         let selectedEmotion = '';
-        let pollingInterval = null;
+        let pollingTaskId = null;
         let savedSpeakers = [];
         let selectedSpeakerId = null;
         let batchResults = [];
@@ -252,6 +250,7 @@
 
         // ==================== 初始化 ====================
         document.addEventListener('DOMContentLoaded', () => {
+            if (!VersTTS.checkAuth()) return;
             buildEmotionGrid();
             loadSpeakers();
             VersTTS.checkHealth();
@@ -317,7 +316,7 @@
 
             try {
                 console.log('[PilotTTS] 加载说话人列表...');
-                const response = await fetch(`${VersTTS.API_BASE}/speakers`);
+                const response = await VersTTS.apiFetch(`${VersTTS.API_BASE}/speakers`);
                 console.log('[PilotTTS] 说话人API响应:', response.status, response.statusText);
 
                 if (!response.ok) {
@@ -416,7 +415,7 @@
             try {
                 const formData = buildRequestFormData();
 
-                const response = await fetch(`${VersTTS.API_BASE}/tasks/submit`, {
+                const response = await VersTTS.apiFetch(`${VersTTS.API_BASE}/tasks/submit`, {
                     method: 'POST',
                     body: formData
                 });
@@ -466,7 +465,7 @@
                 if (actualMode === 'emotion') formData.append('emotion', selectedEmotion);
                 formData.append('language', 'zh');
 
-                const response = await fetch(`${VersTTS.API_BASE}/tts/batch/generate`, {
+                const response = await VersTTS.apiFetch(`${VersTTS.API_BASE}/tts/batch/generate`, {
                     method: 'POST',
                     body: formData
                 });
@@ -523,77 +522,70 @@
             return value;
         }
 
-        // ==================== 任务轮询 ====================
+        // ==================== 任务事件订阅（SSE 实时通知 + 轮询兜底）====================
         function startPollingTask(taskId) {
             stopPolling();
-            let attempts = 0;
-            const maxAttempts = 180;
-
-            pollingInterval = setInterval(async () => {
-                attempts++;
-                try {
-                    const resp = await fetch(`${VersTTS.API_BASE}/tasks/${taskId}/status`);
-                    const data = await resp.json();
+            pollingTaskId = taskId;
+            VersTTS.subscribeTask(taskId, {
+                onCompleted: (data) => {
+                    stopPolling();          // 终态解除订阅，释放 SSE 长连接
+                    displayTaskResult(data);
+                },
+                onFailed: (data) => {
+                    stopPolling();          // 终态解除订阅，释放 SSE 长连接
                     const resultStatus = document.getElementById('resultStatus');
-
-                    if (data.status === 'completed') {
-                        stopPolling();
-                        displayTaskResult(data);
-                    } else if (data.status === 'failed') {
-                        stopPolling();
-                        resultStatus.innerHTML = `❌ 生成失败: ${data.error_message || '未知错误'}`;
-                        resultStatus.style.background = '#ffebee';
-                        resultStatus.style.color = '#c62828';
-                        document.getElementById('generateBtn').disabled = false;
-                    } else if (data.status === 'processing') {
-                        resultStatus.innerHTML = '🔧 正在生成音频，请稍候...';
-                        resultStatus.style.background = '#fff3e0';
-                        resultStatus.style.color = '#e65100';
-                    }
-
-                    if (attempts >= maxAttempts) {
-                        stopPolling();
-                        resultStatus.innerHTML = '⏰ 任务处理时间较长，请前往 <a href="tasks.html">任务列表</a> 查看结果';
-                        resultStatus.style.background = '#fff3e0';
-                        resultStatus.style.color = '#e65100';
-                        document.getElementById('generateBtn').disabled = false;
-                    }
-                } catch (e) {
-                    console.error('轮询失败:', e);
+                    resultStatus.innerHTML = `❌ 生成失败: ${data.error_message || '未知错误'}`;
+                    resultStatus.style.background = '#ffebee';
+                    resultStatus.style.color = '#c62828';
+                    document.getElementById('generateBtn').disabled = false;
+                },
+                onProcessing: (data) => {
+                    const resultStatus = document.getElementById('resultStatus');
+                    resultStatus.innerHTML = '🔧 正在生成音频，请稍候...';
+                    resultStatus.style.background = '#fff3e0';
+                    resultStatus.style.color = '#e65100';
+                },
+                onQueued: (data) => {
+                    const resultStatus = document.getElementById('resultStatus');
+                    resultStatus.innerHTML = '⏳ 排队中，请稍候...';
+                    resultStatus.style.background = '#ecfeff';
+                    resultStatus.style.color = '#0e7490';
+                },
+                onError: (msg) => {
+                    const resultStatus = document.getElementById('resultStatus');
+                    resultStatus.innerHTML = `❌ 获取任务状态失败：${msg}<br>可前往 <a href="tasks.html">任务列表</a> 查看`;
+                    resultStatus.style.background = '#ffebee';
+                    resultStatus.style.color = '#c62828';
+                    document.getElementById('generateBtn').disabled = false;
                 }
-            }, 5000);
+            });
         }
 
         function stopPolling() {
-            if (pollingInterval) { clearInterval(pollingInterval); pollingInterval = null; }
+            if (pollingTaskId) {
+                VersTTS.unsubscribeTask(pollingTaskId);
+                pollingTaskId = null;
+            }
         }
 
         function displayTaskResult(taskData) {
-            const resultSection = document.getElementById('resultSection');
-            const resultStatus = document.getElementById('resultStatus');
-
-            resultSection.style.display = 'block';
-            resultStatus.innerHTML = '✅ 生成完成！';
-            resultStatus.style.background = '#e8f5e9';
-            resultStatus.style.color = '#2e7d32';
-
-            if (taskData.audio_url) {
-                const audioUrl = taskData.audio_url.startsWith('http')
-                    ? taskData.audio_url
-                    : `${VersTTS.API_BASE}${taskData.audio_url}`;
-
-                const audioPlayer = document.getElementById('audioPlayer');
-                audioPlayer.src = audioUrl;
-                audioPlayer.style.display = 'block';
-
-                const downloadLink = document.getElementById('downloadLink');
-                downloadLink.href = audioUrl;
-                downloadLink.download = audioUrl.split('/').pop() || `pilottts_${currentMode}_${Date.now()}.wav`;
-                downloadLink.style.display = 'inline-flex';
-            }
-
-            resultSection.scrollIntoView({ behavior: 'smooth' });
-            document.getElementById('generateBtn').disabled = false;
+            VersTTS.displayTaskResult(taskData, {
+                prefix: 'pilottts',
+                onBatch: (data) => {
+                    batchResults = (data.batch_results || []).map(r => {
+                        const raw = r.url || r.audio_url || '';
+                        return {
+                            url: raw.startsWith('http') ? raw : `${VersTTS.API_BASE}${raw}`,
+                            filename: r.filename
+                        };
+                    }).filter(r => r.url);
+                    selectedFiles.clear();
+                    const section = document.getElementById('batchResultSection');
+                    if (section) section.style.display = 'block';
+                    renderBatchResults();
+                    VersTTS.showStatus(`批量生成完成！共 ${batchResults.length} 个音频`);
+                }
+            });
         }
 
         // ==================== 批量结果管理 ====================
@@ -645,7 +637,7 @@
                 Array.from(selectedFiles).forEach(f => formData.append('files', f));
                 formData.append('zip_name', `pilottts_batch_${Date.now()}.zip`);
 
-                const resp = await fetch(`${VersTTS.API_BASE}/tts/batch/download-zip`, { method: 'POST', body: formData });
+                const resp = await VersTTS.apiFetch(`${VersTTS.API_BASE}/tts/batch/download-zip`, { method: 'POST', body: formData });
                 if (resp.ok) {
                     const blob = await resp.blob();
                     const url = window.URL.createObjectURL(blob);

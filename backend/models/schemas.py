@@ -111,6 +111,8 @@ class TTSResponse(BaseModel):
     audio_url: Optional[str] = None
     audio_base64: Optional[str] = None
     sample_rate: Optional[int] = None
+    # FireRedTTS3-Instruct 的音色设计/语义编辑返回的 CoT 规划/编辑后文本
+    gen_text: Optional[str] = None
 
 
 class Qwen3TTSModelStatus(BaseModel):
@@ -118,7 +120,9 @@ class Qwen3TTSModelStatus(BaseModel):
     available: bool
     model_size: str
     model_type: str
-    transformers_version: str
+    # 旧版返回主进程 transformers 版本号（模型在子服务里，与真实可用性无关），
+    # 改探测子服务健康后无版本可报，允许为空
+    transformers_version: Optional[str] = None
     meets_requirement: bool
     message: str
 

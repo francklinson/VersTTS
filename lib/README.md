@@ -9,6 +9,7 @@
 | `.venv` (全局) | **4.57.3** | 主服务（Qwen3TTS、VoxCPM、ChatTTS、F5-TTS、FireRedTTS2、IndexTTS、OpenVoice） | 主服务进程内 |
 | `lib/transformers4` | **4.51.3** | CosyVoice、PilotTTS、GPT-SoVITS | 独立服务 (端口 8008/8009/8010) |
 | `lib/transformers5` | **5.14.1** | OmniVoice | 独立服务 (端口 8007) |
+| `lib/auth_deps` | — | CAS 认证（PyJWT，主服务用） | 主服务进程内（sys.path 注入） |
 | `lib/wenet` | 跟随全局 | ASR 语音识别 | 被主服务/GPT-SoVITS 引用 |
 
 ## 架构说明
@@ -63,6 +64,14 @@ start_server.sh 的 `check_transformers_versions()` 函数会在主服务启动�
 - **使用服务**: OmniVoice
 - **独立服务脚本**: `omnivoice_service.py` → 端口 8007
 - **冲突原因**: OmniVoice 依赖 transformers 5.x 的新 API（如 `HiggsAudioV2TokenizerModel`），与全局 4.57.3 不兼容
+
+### lib/auth_deps (PyJWT)
+
+- **包**: PyJWT 2.13.0
+- **安装命令**: `pip install --target lib/auth_deps pyjwt`
+- **使用方**: 主服务 CAS 认证（`backend/core/security.py` 签发/校验 JWT）
+- **原因**: `.venv` site-packages 属 root（无写入权限、user-site 在 venv 内被禁用），故 PyJWT 与其他 `lib/` 依赖一样用 `--target` 装到项目目录；`backend/main.py` 启动时把 `lib/auth_deps` 加入 `sys.path`。
+- **部署**: 新机器需先执行上面的安装命令再启动服务，否则 `import jwt` 失败。
 
 ### .venv transformers (4.57.3)
 

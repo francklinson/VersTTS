@@ -57,7 +57,8 @@ def test_f5tts_with_speaker():
     print(f"\n2. 选择说话人: {speaker['name']}")
     print(f"   ID: {speaker['id']}")
     print(f"   音频路径: {speaker.get('audio_path', 'N/A')}")
-    print(f"   参考文本: {speaker.get('reference_text', 'N/A')[:50]}...")
+    _ref_text = speaker.get('reference_text') or 'N/A'
+    print(f"   参考文本: {_ref_text[:50]}...")
 
     # 3. 测试语音合成
     print("\n3. 测试语音合成...")

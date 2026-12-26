@@ -8,7 +8,7 @@
     <meta http-equiv="Expires" content="0">
     <title>VersTTS - 多模型语音合成平台</title>
     <link rel="icon" type="image/svg+xml" href="assets/logo.svg">
-    <link rel="stylesheet" href="assets/css/common.css?v=7">
+    <link rel="stylesheet" href="assets/css/common.css?v=11">
     <style>
         .queue-badge {
             position: absolute;
@@ -114,6 +114,14 @@
                 <span>📋</span>
                 <span>任务队列</span>
                 <span id="taskQueueBadge" class="queue-badge" style="display: none;">0</span>
+            </div>
+            <div class="speaker-manage-btn" onclick="window.location.href='pages/leaderboard.html'" style="margin-right: 10px;">
+                <span>🏆</span>
+                <span>天梯榜</span>
+            </div>
+            <div class="speaker-manage-btn admin-only" onclick="openSystemManage()" style="margin-right: 10px;">
+                <span>⚙️</span>
+                <span>系统管理</span>
             </div>
             <div class="health-status">
                 <div class="health-dot checking" id="healthDot"></div>
@@ -357,11 +365,10 @@
                     <button class="btn-select">进入</button>
                 </a>
 
-                <!-- IndexTTS - 已屏蔽 -->
-                <!--
+                <!-- IndexTTS -->
                 <a href="pages/indextts.html" class="model-card" data-model="indextts">
                     <div class="model-header">
-                        <div class="model-icon indextts">⏱️</div>
+                        <div class="model-icon" style="background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%);">⏱️</div>
                         <div class="model-info">
                             <h3>IndexTTS</h3>
                             <p>精确时长控制TTS</p>
@@ -377,7 +384,6 @@
                     </div>
                     <button class="btn-select">进入</button>
                 </a>
-                -->
 
                 <!-- FireRedTTS2 - 已屏蔽 -->
                 <!--
@@ -400,6 +406,166 @@
                     <button class="btn-select">进入</button>
                 </a>
                 -->
+
+                <!-- FireRedTTS3 -->
+                <a href="pages/fireredtts3.html" class="model-card" data-model="fireredtts3">
+                    <div class="model-header">
+                        <div class="model-icon" style="background: linear-gradient(135deg, #e53935 0%, #c62828 100%);">🔥</div>
+                        <div class="model-info">
+                            <h3>FireRedTTS3</h3>
+                            <p>统一语音生成与编辑</p>
+                        </div>
+                    </div>
+                    <div class="model-desc">
+                        <ul>
+                            <li>24语种+21中文方言</li>
+                            <li>自然语言音色设计</li>
+                            <li>语义编辑 / 声学编辑</li>
+                            <li>零样本声音克隆</li>
+                        </ul>
+                    </div>
+                    <button class="btn-select">进入</button>
+                </a>
+
+                <!-- Seed-VC 音声转换 -->
+                <a href="pages/seedvc.html" class="model-card" data-model="seedvc">
+                    <div class="model-header">
+                        <div class="model-icon" style="background: linear-gradient(135deg, #7c4dff 0%, #5e35b1 100%);">🎭</div>
+                        <div class="model-info">
+                            <h3>Seed-VC</h3>
+                            <p>零样本音声转换</p>
+                        </div>
+                    </div>
+                    <div class="model-desc">
+                        <ul>
+                            <li>音频→音频（非TTS）</li>
+                            <li>内容保留 + 音色迁移</li>
+                            <li>说话人库 / 自定义参考</li>
+                            <li>原生中文支持</li>
+                        </ul>
+                    </div>
+                    <button class="btn-select">进入</button>
+                </a>
+
+                <!-- MeanVC 音声转换 -->
+                <a href="pages/meanvc.html" class="model-card" data-model="meanvc">
+                    <div class="model-header">
+                        <div class="model-icon" style="background: linear-gradient(135deg, #00897b 0%, #00695c 100%);">🔀</div>
+                        <div class="model-info">
+                            <h3>MeanVC</h3>
+                            <p>MeanFlow 音声转换</p>
+                        </div>
+                    </div>
+                    <div class="model-desc">
+                        <ul>
+                            <li>音频→音频（非TTS）</li>
+                            <li>双步推理，极速转换</li>
+                            <li>轻量 14M DiT 参数</li>
+                            <li>说话人库 / 自定义参考</li>
+                        </ul>
+                    </div>
+                    <button class="btn-select">进入</button>
+                </a>
+
+                <!-- Vevo 音声转换 -->
+                <a href="pages/vevo.html" class="model-card" data-model="vevo">
+                    <div class="model-header">
+                        <div class="model-icon" style="background: linear-gradient(135deg, #673ab7 0%, #4527a0 100%);">🎭</div>
+                        <div class="model-info">
+                            <h3>Vevo</h3>
+                            <p>Amphion Vevo-Timbre 音声转换</p>
+                        </div>
+                    </div>
+                    <div class="model-desc">
+                        <ul>
+                            <li>音频→音频（非TTS）</li>
+                            <li>内容+韵律保留，音色迁移</li>
+                            <li>Flow Matching，24kHz 高保真</li>
+                            <li>说话人库 / 自定义参考</li>
+                        </ul>
+                    </div>
+                    <button class="btn-select">进入</button>
+                </a>
+
+                <!-- AuK 语音生成+编辑 -->
+                <a href="pages/auk.html" class="model-card" data-model="auk">
+                    <div class="model-header">
+                        <div class="model-icon" style="background: linear-gradient(135deg, #009688 0%, #00796b 100%);">🎨</div>
+                        <div class="model-info">
+                            <h3>AuK</h3>
+                            <p>腾讯混元语音生成+编辑基础模型</p>
+                        </div>
+                    </div>
+                    <div class="model-desc">
+                        <ul>
+                            <li>零样本克隆 / 音色描述合成</li>
+                            <li>内容编辑（改词 / 歌词改写）</li>
+                            <li>声学+副语言编辑（情感/音色/耳语等）</li>
+                            <li>增强与分离（降噪/人声提取）</li>
+                        </ul>
+                    </div>
+                    <button class="btn-select">进入</button>
+                </a>
+
+                <!-- so-vits-svc 歌声转换 -->
+                <a href="pages/sovits.html" class="model-card" data-model="sovits">
+                    <div class="model-header">
+                        <div class="model-icon" style="background: linear-gradient(135deg, #e91e63 0%, #ad1457 100%);">🎤</div>
+                        <div class="model-info">
+                            <h3>so-vits-svc</h3>
+                            <p>歌声转换（SVC）+ 在线训练</p>
+                        </div>
+                    </div>
+                    <div class="model-desc">
+                        <ul>
+                            <li>音频→音频（非TTS）</li>
+                            <li>歌声/语音变声，44.1kHz</li>
+                            <li>支持上传干声在线训练</li>
+                            <li>浅层扩散提升音质</li>
+                        </ul>
+                    </div>
+                    <button class="btn-select">进入</button>
+                </a>
+
+                <!-- YuE2 歌曲生成 -->
+                <a href="pages/yue.html" class="model-card" data-model="yue">
+                    <div class="model-header">
+                        <div class="model-icon" style="background: linear-gradient(135deg, #7b1fa2 0%, #4a148c 100%);">🎼</div>
+                        <div class="model-info">
+                            <h3>YuE2</h3>
+                            <p>歌词 → 完整歌曲生成</p>
+                        </div>
+                    </div>
+                    <div class="model-desc">
+                        <ul>
+                            <li>歌词+风格 → 人声+伴奏整曲</li>
+                            <li>可编辑旋律/和弦乐谱（CoT）</li>
+                            <li>48kHz 立体声高保真</li>
+                            <li>支持固定种子复现</li>
+                        </ul>
+                    </div>
+                    <button class="btn-select">进入</button>
+                </a>
+
+                <!-- Dasheng-AudioGen 音效生成 -->
+                <a href="pages/dasheng.html" class="model-card" data-model="dasheng">
+                    <div class="model-header">
+                        <div class="model-icon" style="background: linear-gradient(135deg, #00897b 0%, #004d40 100%);">🔔</div>
+                        <div class="model-info">
+                            <h3>Dasheng</h3>
+                            <p>文字 → 音效 / 提示音 / 环境声</p>
+                        </div>
+                    </div>
+                    <div class="model-desc">
+                        <ul>
+                            <li>一句话生成提示音、音效、环境声</li>
+                            <li>语音/音乐/音效/环境声统一模型</li>
+                            <li>结构化标签精确控制各维度</li>
+                            <li>支持固定种子复现</li>
+                        </ul>
+                    </div>
+                    <button class="btn-select">进入</button>
+                </a>
             </div>
         </div>
     </div>
@@ -599,6 +765,59 @@
         </div>
     </div>
 
+    <!-- ==================== 系统管理弹窗（仅管理员可见）==================== -->
+    <div id="systemManageModal" class="modal-overlay admin-only">
+        <div class="modal-content" style="max-width: 560px;">
+            <div class="modal-header">
+                <h2>⚙️ 系统管理</h2>
+                <button class="modal-close" onclick="closeSystemManage()">&times;</button>
+            </div>
+            <div class="modal-body">
+                <div id="systemManageStatus" class="status-message-speaker"></div>
+                <p style="color: #64748b; margin-bottom: 20px; font-size: 0.9rem;">
+                    以下操作会影响全局资源，请谨慎执行。
+                </p>
+
+                <!-- 各卡服务占用图表（默认折叠） -->
+                <div style="margin-bottom: 20px;">
+                    <div id="gpuOccToggle" onclick="toggleGpuOccupancy()" style="font-weight: 600; color: #334155; margin-bottom: 10px; font-size: 0.95rem; cursor: pointer; user-select: none; display: flex; align-items: center; gap: 6px;">
+                        <span id="gpuOccArrow" style="display:inline-block;transition:transform 0.2s;">▶</span>
+                        <span>📊 各 GPU 服务占用情况</span>
+                        <span id="gpuOccHint" style="font-weight:400;color:#94a3b8;font-size:0.8rem;">（点击展开）</span>
+                    </div>
+                    <div id="gpuOccupancyWrap" style="display:none;">
+                        <!-- 全局汇总：本项目 vs 其他 vs 剩余 -->
+                        <div id="gpuOccTotal" style="margin-bottom: 12px;"></div>
+                        <div id="gpuOccupancyChart">
+                            <div style="color: #94a3b8; font-size: 0.85rem; padding: 12px 0;">加载中...</div>
+                        </div>
+                        <div id="gpuOccupancySummary" style="margin-top: 10px; font-size: 0.82rem; color: #64748b;"></div>
+                    </div>
+                </div>
+
+                <div style="display: flex; flex-direction: column; gap: 14px;">
+                    <div style="padding: 16px; background: #f0f9ff; border-radius: 12px; border: 1px solid #bae6fd;">
+                        <div style="font-weight: 600; color: #0369a1; margin-bottom: 6px;">🧹 清理系统内存/显存</div>
+                        <div style="font-size: 0.85rem; color: #64748b; margin-bottom: 12px;">强制垃圾回收并清空 PyTorch CUDA 缓存，释放碎片化显存（不卸载模型）。</div>
+                        <button class="btn-primary" onclick="adminCleanupMemory()" style="width: auto; padding: 8px 20px; font-size: 0.9rem;">执行清理</button>
+                    </div>
+
+                    <div style="padding: 16px; background: #fef3c7; border-radius: 12px; border: 1px solid #fde68a;">
+                        <div style="font-weight: 600; color: #b45309; margin-bottom: 6px;">🗑️ 清空所有已加载模型</div>
+                        <div style="font-size: 0.85rem; color: #64748b; margin-bottom: 12px;">卸载全部模型缓存，释放显存。下次合成时需重新加载（冷启动变慢）。</div>
+                        <button id="clearAllModelsBtn" class="btn-primary" onclick="adminClearAllModels()" style="width: auto; padding: 8px 20px; font-size: 0.9rem; background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%);">清空全部模型</button>
+                    </div>
+
+                    <div style="padding: 16px; background: #fee2e2; border-radius: 12px; border: 1px solid #fecaca;">
+                        <div style="font-weight: 600; color: #b91c1c; margin-bottom: 6px;">📇 清理 7 天前任务记录</div>
+                        <div style="font-size: 0.85rem; color: #64748b; margin-bottom: 12px;">删除 7 天前的任务记录及其音频文件，释放磁盘空间。不可撤销。</div>
+                        <button class="btn-primary" onclick="adminCleanupTasks()" style="width: auto; padding: 8px 20px; font-size: 0.9rem; background: linear-gradient(135deg, #ef4444 0%, #dc2626 100%);">清理旧任务</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <!-- ==================== 确认删除弹窗 ==================== -->
     <div id="deleteConfirmModal" class="modal-overlay" style="z-index: 2000;">
         <div class="delete-modal-content">
@@ -638,13 +857,18 @@
         </div>
     </div>
 
+    <script src="assets/js/common.js?v=12"></script>
     <script>
         // ==================== 基础功能 ====================
-        
+        // common.js 提供 VersTTS.apiFetch（带鉴权头）/ getToken / clearToken 等。
+
         const API_BASE = '';
         
-        // 检查服务器健康状态
-        async function checkHealth() {
+        // 检查服务器健康状态（带 localStorage 缓存，避免频繁请求）
+        // 注意：common.js 已声明全局 const checkHealth，此处不可同名，否则
+        // 触发 SyntaxError: Identifier 'checkHealth' has already been declared，
+        // 导致整个内联 script 解析失败、DOMContentLoaded 回调不注册、登录态检查失效。
+        async function checkHealthCached() {
             const dot = document.getElementById('healthDot');
             const text = document.getElementById('healthText');
             
@@ -697,7 +921,8 @@
         
         // 退出登录
         function logout() {
-            localStorage.removeItem('versTTS_auth');
+            localStorage.removeItem('versTTS_token');
+            localStorage.removeItem('versTTS_auth');   // 兼容清理旧标记
             localStorage.removeItem('versTTS_username');
             window.location.href = 'login.html';
         }
@@ -806,7 +1031,7 @@
         async function loadRecordingScripts() {
             const length = document.getElementById('scriptLength').value;
             try {
-                const response = await fetch(`${API_BASE}/recording_scripts?length=${length}`);
+                const response = await VersTTS.apiFetch(`${API_BASE}/recording_scripts?length=${length}`);
                 if (response.ok) {
                     const data = await response.json();
                     if (data.success) {
@@ -902,7 +1127,7 @@
             try {
                 const formData = new FormData();
                 formData.append('audio', file);
-                const response = await fetch(`${API_BASE}/speakers/asr-upload`, {
+                const response = await VersTTS.apiFetch(`${API_BASE}/speakers/asr-upload`, {
                     method: 'POST',
                     body: formData
                 });
@@ -980,7 +1205,7 @@
             }
             
             try {
-                const response = await fetch(`${API_BASE}/speakers/check-name`, {
+                const response = await VersTTS.apiFetch(`${API_BASE}/speakers/check-name`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
                     body: `name=${encodeURIComponent(name)}`
@@ -1368,7 +1593,7 @@
                 
                 updateProgress(40, '正在处理音频...');
                 
-                const uploadResponse = await fetch(`${API_BASE}/speakers/upload`, {
+                const uploadResponse = await VersTTS.apiFetch(`${API_BASE}/speakers/upload`, {
                     method: 'POST',
                     body: formData
                 });
@@ -1385,7 +1610,7 @@
                     try {
                         const asrFormData = new FormData();
                         asrFormData.append('audio_path', uploadData.audio_path);
-                        const asrResponse = await fetch(`${API_BASE}/speakers/asr`, {
+                        const asrResponse = await VersTTS.apiFetch(`${API_BASE}/speakers/asr`, {
                             method: 'POST',
                             body: asrFormData
                         });
@@ -1415,7 +1640,7 @@
                     saveFormData.append('reference_text', referenceText);
                 }
                 
-                const saveResponse = await fetch(`${API_BASE}/speakers/save`, {
+                const saveResponse = await VersTTS.apiFetch(`${API_BASE}/speakers/save`, {
                     method: 'POST',
                     body: saveFormData
                 });
@@ -1467,7 +1692,7 @@
         // 加载说话人列表
         async function loadSpeakersList() {
             try {
-                const response = await fetch(`${API_BASE}/speakers`);
+                const response = await VersTTS.apiFetch(`${API_BASE}/speakers`);
                 const data = await response.json();
                 
                 if (data.success) {
@@ -1567,7 +1792,7 @@
             closeDeleteConfirm();
 
             try {
-                const response = await fetch(`${API_BASE}/speakers/${speakerId}`, {
+                const response = await VersTTS.apiFetch(`${API_BASE}/speakers/${speakerId}`, {
                     method: 'DELETE'
                 });
 
@@ -1607,7 +1832,7 @@
         // 更新任务队列红点
         async function updateTaskQueueBadge() {
             try {
-                const response = await fetch(`${API_BASE}/tasks/list?limit=100`);
+                const response = await VersTTS.apiFetch(`${API_BASE}/tasks/list?limit=100`);
                 if (response.ok) {
                     const data = await response.json();
                     if (data.success && data.tasks) {
@@ -1634,21 +1859,226 @@
             }
         }
 
+        // ==================== 系统管理（管理员）====================
+        function openSystemManage() {
+            document.getElementById('systemManageModal').classList.add('active');
+            // 图表默认折叠：重置为收起状态，避免上次打开残留展开
+            gpuOccExpanded = false;
+            document.getElementById('gpuOccupancyWrap').style.display = 'none';
+            document.getElementById('gpuOccArrow').style.transform = 'rotate(0deg)';
+            document.getElementById('gpuOccHint').textContent = '（点击展开）';
+        }
+        function closeSystemManage() {
+            document.getElementById('systemManageModal').classList.remove('active');
+            showSystemManageStatus('');
+        }
+        function showSystemManageStatus(msg, isError = false) {
+            const el = document.getElementById('systemManageStatus');
+            if (!msg) { el.classList.remove('show'); return; }
+            el.textContent = msg;
+            el.className = `status-message-speaker show ${isError ? 'error' : 'success'}`;
+        }
+
+        // 图表折叠/展开
+        let gpuOccExpanded = false;
+        function toggleGpuOccupancy() {
+            const wrap = document.getElementById('gpuOccupancyWrap');
+            const arrow = document.getElementById('gpuOccArrow');
+            const hint = document.getElementById('gpuOccHint');
+            gpuOccExpanded = !gpuOccExpanded;
+            if (gpuOccExpanded) {
+                wrap.style.display = 'block';
+                arrow.style.transform = 'rotate(90deg)';
+                hint.textContent = '（点击收起）';
+                loadGpuOccupancy(); // 展开时拉取最新数据
+            } else {
+                wrap.style.display = 'none';
+                arrow.style.transform = 'rotate(0deg)';
+                hint.textContent = '（点击展开）';
+            }
+        }
+
+        async function loadGpuOccupancy() {
+            const chartEl = document.getElementById('gpuOccupancyChart');
+            const sumEl = document.getElementById('gpuOccupancySummary');
+            const btn = document.getElementById('clearAllModelsBtn');
+            chartEl.innerHTML = '<div style="color: #94a3b8; font-size: 0.85rem; padding: 12px 0;">加载中...</div>';
+            sumEl.textContent = '';
+            try {
+                const resp = await VersTTS.apiFetch(`${API_BASE}/system/gpu-occupancy`);
+                if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+                const data = await resp.json();
+                renderGpuOccupancy(data);
+                // 联动清空按钮：有任务运行时禁用
+                if (btn) {
+                    if (data.can_clear_models) {
+                        btn.disabled = false;
+                        btn.textContent = '清空全部模型';
+                        btn.style.opacity = '1';
+                        btn.style.cursor = 'pointer';
+                    } else {
+                        btn.disabled = true;
+                        btn.textContent = `清空全部模型（${data.task_running} 个运行中）`;
+                        btn.style.opacity = '0.6';
+                        btn.style.cursor = 'not-allowed';
+                    }
+                }
+            } catch (e) {
+                chartEl.innerHTML = `<div style="color: #ef4444; font-size: 0.85rem; padding: 12px 0;">占用情况加载失败: ${e.message}</div>`;
+                // 拉取失败不禁用按钮，交给后端 409 兜底
+                if (btn) {
+                    btn.disabled = false;
+                    btn.textContent = '清空全部模型';
+                    btn.style.opacity = '1';
+                    btn.style.cursor = 'pointer';
+                }
+            }
+        }
+
+        function renderGpuOccupancy(data) {
+            const chartEl = document.getElementById('gpuOccupancyChart');
+            const sumEl = document.getElementById('gpuOccupancySummary');
+            const totalEl = document.getElementById('gpuOccTotal');
+            const gpus = data.gpus || [];
+
+            // 全局汇总：8 卡合计 本项目 / 其他项目 / 剩余
+            let sumTotal = 0, sumProj = 0, sumUsed = 0;
+            gpus.forEach(g => {
+                sumTotal += (g.total_gb || 0);
+                sumProj += (g.project_vram_gb || 0);
+                sumUsed += (g.used_gb || 0);
+            });
+            const sumOther = Math.max(0, sumUsed - sumProj);
+            const sumFree = Math.max(0, sumTotal - sumUsed);
+            if (sumTotal > 0) {
+                const projP = (sumProj / sumTotal * 100);
+                const otherP = (sumOther / sumTotal * 100);
+                const freeP = (sumFree / sumTotal * 100);
+                totalEl.innerHTML = `
+                    <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:6px;">
+                        <span style="font-weight:600;color:#334155;font-size:0.85rem;">全局显存占用（${gpus.length} 张卡合计）</span>
+                        <span style="font-size:0.76rem;color:#94a3b8;">总 ${sumTotal.toFixed(1)}GB</span>
+                    </div>
+                    <div class="gpu-bar" style="height:18px;">
+                        <div class="gpu-bar-fill" style="width:${projP}%;background:linear-gradient(90deg,#3b82f6,#2563eb);" title="本项目 ${sumProj.toFixed(1)}GB"></div>
+                        <div class="gpu-bar-fill" style="width:${otherP}%;background:#f59e0b;left:${projP}%;" title="其他项目 ${sumOther.toFixed(1)}GB"></div>
+                    </div>
+                    <div style="display:flex;gap:14px;margin-top:6px;font-size:0.78rem;flex-wrap:wrap;">
+                        <span style="color:#2563eb;">● 本项目 <b>${sumProj.toFixed(1)}GB</b> (${projP.toFixed(1)}%)</span>
+                        <span style="color:#f59e0b;">● 其他项目 <b>${sumOther.toFixed(1)}GB</b> (${otherP.toFixed(1)}%)</span>
+                        <span style="color:#94a3b8;">● 剩余 <b>${sumFree.toFixed(1)}GB</b> (${freeP.toFixed(1)}%)</span>
+                    </div>`;
+            } else {
+                totalEl.innerHTML = '';
+            }
+
+            if (!gpus.length) {
+                chartEl.innerHTML = '<div style="color: #94a3b8; font-size: 0.85rem; padding: 12px 0;">未检测到 GPU 或无已注册服务</div>';
+            } else {
+                chartEl.innerHTML = gpus.map(g => {
+                    const total = g.total_gb || 0;
+                    const proj = g.project_vram_gb || 0;
+                    // used_gb 是 nvidia-smi 系统级已用；注册表上报口径可能略大于它，取两者较大后算 other
+                    const sysUsed = Math.max(g.used_gb || 0, proj);
+                    const otherUsed = Math.max(0, sysUsed - proj);
+                    const projPct = total > 0 ? Math.min(100, (proj / total) * 100) : 0;
+                    const otherPct = total > 0 ? Math.min(100 - projPct, (otherUsed / total) * 100) : 0;
+                    const svcs = (g.services || []).map(s => {
+                        const dot = s.model_loaded ? '#10b981' : '#cbd5e1';
+                        const tag = s.model_loaded ? '已加载' : '空闲';
+                        return `<div style="display:flex;align-items:center;gap:6px;font-size:0.78rem;color:#475569;padding:2px 0;">
+                            <span style="width:8px;height:8px;border-radius:50%;background:${dot};flex-shrink:0;"></span>
+                            <span style="font-family:monospace;">${escapeHtml(s.service_id)}</span>
+                            <span style="color:#94a3b8;">${(s.vram_used_mb/1024).toFixed(2)}GB</span>
+                            <span style="color:#94a3b8;">${tag}</span>
+                        </div>`;
+                    }).join('') || '<div style="font-size:0.78rem;color:#cbd5e1;padding:2px 0;">无服务</div>';
+                    return `<div class="gpu-occ-card">
+                        <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:6px;">
+                            <span style="font-weight:600;color:#334155;font-size:0.88rem;">GPU ${escapeHtml(g.gpu_id)} — ${escapeHtml(g.name)}</span>
+                            <span style="font-size:0.76rem;color:#94a3b8;">本项目 ${proj.toFixed(1)}GB / 其他 ${otherUsed.toFixed(1)}GB / 总 ${total.toFixed(1)}GB</span>
+                        </div>
+                        <div class="gpu-bar">
+                            <div class="gpu-bar-fill" style="width:${projPct}%;background:linear-gradient(90deg,#3b82f6,#2563eb);" title="本项目 ${proj.toFixed(1)}GB"></div>
+                            <div class="gpu-bar-fill" style="width:${otherPct}%;background:#f59e0b;left:${projPct}%;" title="其他项目 ${otherUsed.toFixed(1)}GB"></div>
+                        </div>
+                        <div style="margin-top:8px;">${svcs}</div>
+                    </div>`;
+                }).join('');
+            }
+            sumEl.innerHTML = `运行中任务: <b style="color:${data.task_running>0?'#ef4444':'#10b981'};">${data.task_running}</b> ｜ 排队中: <b style="color:${data.task_pending>0?'#f59e0b':'#10b981'};">${data.task_pending}</b>`;
+        }
+
+        async function adminCleanupMemory() {
+            showSystemManageStatus('🧹 正在清理内存/显存...', 'info');
+            try {
+                const resp = await VersTTS.apiFetch(`${API_BASE}/system/cleanup`, { method: 'POST' });
+                const data = await resp.json();
+                showSystemManageStatus(data.message || '清理完成', !resp.ok);
+                loadGpuOccupancy(); // 清理后刷新占用
+            } catch (e) { showSystemManageStatus('清理失败: ' + e.message, true); }
+        }
+
+        async function adminClearAllModels() {
+            const btn = document.getElementById('clearAllModelsBtn');
+            if (btn && btn.disabled) return; // 运行守卫已禁用按钮
+            // 前端二次确认：拉取最新占用状态
+            try {
+                const occ = await VersTTS.apiFetch(`${API_BASE}/system/gpu-occupancy`);
+                if (occ.ok) {
+                    const od = await occ.json();
+                    if (!od.can_clear_models) {
+                        showSystemManageStatus(`当前有 ${od.task_running} 个任务运行中、${od.task_pending} 个排队中，请稍后再试`, true);
+                        loadGpuOccupancy();
+                        return;
+                    }
+                }
+            } catch (_) { /* 拉取失败则交给后端 409 兜底 */ }
+            if (!confirm('确定清空所有已加载模型？下次合成需重新加载（冷启动变慢）。')) return;
+            showSystemManageStatus('🗑️ 正在清空模型...', 'info');
+            try {
+                const resp = await VersTTS.apiFetch(`${API_BASE}/system/clear-all-models`, { method: 'POST' });
+                const data = await resp.json();
+                showSystemManageStatus(data.message || '已清空全部模型', !resp.ok);
+                loadGpuOccupancy(); // 清空后刷新占用
+            } catch (e) { showSystemManageStatus('清空失败: ' + e.message, true); }
+        }
+
+        async function adminCleanupTasks() {
+            if (!confirm('确定清理 7 天前的任务记录及其音频？此操作不可撤销。')) return;
+            showSystemManageStatus('📇 正在清理旧任务...', 'info');
+            try {
+                const resp = await VersTTS.apiFetch(`${API_BASE}/concurrency/queue/clear-completed`, { method: 'POST' });
+                const data = await resp.json();
+                showSystemManageStatus(data.message || '清理完成', !resp.ok);
+            } catch (e) { showSystemManageStatus('清理失败: ' + e.message, true); }
+        }
+
         // 初始化
-        document.addEventListener('DOMContentLoaded', function() {
-            // 检查登录状态
-            const auth = localStorage.getItem('versTTS_auth');
-            if (auth !== '1') {
+        document.addEventListener('DOMContentLoaded', async function() {
+            // 检查登录状态：有 token 即放行（真正校验靠后端中间件 401 踢回）
+            const token = localStorage.getItem('versTTS_token');
+            if (!token) {
                 window.location.href = 'login.html';
                 return;
             }
 
-            checkHealth();
+            checkHealthCached();
             // 只在页面加载时检查一次，之后不再定时检查
             // 切换页面时会从 localStorage 读取缓存的状态
 
-            const username = localStorage.getItem('versTTS_username') || '用户';
-            document.getElementById('userName').textContent = username;
+            // 取登录用户名展示（从 /auth/me，失败回退默认），同时按 is_admin 显隐管理 UI
+            let displayName = '用户';
+            try {
+                const meResp = await VersTTS.apiFetch(`${API_BASE}/auth/me`);
+                if (meResp.ok) {
+                    const me = await meResp.json();
+                    if (me.display_name) displayName = me.display_name;
+                    else if (me.username) displayName = me.username;
+                    VersTTS.applyAdminVisibility(!!me.is_admin);
+                }
+            } catch (_) {}
+            document.getElementById('userName').textContent = displayName;
 
             // 加载任务队列数量
             updateTaskQueueBadge();

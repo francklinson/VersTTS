@@ -1,0 +1,632 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>so-vits-svc 歌声转换 - VersTTS</title>
+    <link rel="icon" type="image/svg+xml" href="../assets/logo.svg">
+    <link rel="stylesheet" href="../assets/css/common.css?v=9">
+    <script src="../assets/js/common.js?v=12"></script>
+    <style>
+        .svc-theme { --primary-color: #e91e63; }
+        .btn-generate.svc { background: linear-gradient(135deg, #e91e63 0%, #ad1457 100%); }
+        .btn-generate.svc:hover { box-shadow: 0 8px 25px rgba(233, 30, 99, 0.4); }
+        .info-box { background: #fce4ec; border-left: 4px solid #e91e63; padding: 12px; margin-bottom: 20px; border-radius: 4px; font-size: 0.9rem; color: #880e4f; }
+        .mode-tabs { display: flex; gap: 10px; margin-bottom: 20px; }
+        .mode-tab { flex: 1; padding: 12px; background: white; border: 2px solid #ddd; border-radius: 8px; cursor: pointer; font-size: 1rem; color: #666; transition: all 0.3s; text-align: center; }
+        .mode-tab.active { color: #e91e63; border-color: #e91e63; font-weight: 600; background: #fce4ec; }
+        .mode-content { display: none; }
+        .mode-content.active { display: block; }
+        .upload-section { margin-bottom: 20px; padding: 15px; background: #fce4ec; border-radius: 8px; border-left: 4px solid #e91e63; }
+        .upload-section label { font-weight: 600; color: #880e4f; display: block; margin-bottom: 8px; }
+        .upload-area { display: block; border: 2px dashed #e91e63; border-radius: 8px; padding: 20px; text-align: center; cursor: pointer; transition: all 0.3s; margin-top: 6px; }
+        .upload-area .upload-text { display: block; }
+        .upload-area:hover { background: #fce4ec; }
+        .upload-area.has-file { border-style: solid; background: #fce4ec; }
+        .upload-area.drag-over { background: #fce4ec; border-color: #ad1457; transform: scale(1.01); }
+        .upload-area input[type="file"] { display: none; }
+        .upload-tip { color: #999; font-size: 0.85rem; margin-top: 6px; }
+        .param-section { margin-bottom: 20px; padding: 15px; background: #fafafa; border-radius: 8px; }
+        .param-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 15px; }
+        .param-item { display: flex; flex-direction: column; }
+        .param-item label { font-size: 0.9rem; color: #666; margin-bottom: 5px; font-weight: 500; }
+        .param-item input[type="range"], .param-item select { width: 100%; padding: 8px; border: 1px solid #ddd; border-radius: 6px; background: white; }
+        .param-item input[type="range"] { padding: 0; }
+        .preset-val { font-size: 0.85rem; color: #e91e63; font-weight: 600; margin-top: 4px; }
+        .result-section { margin-top: 20px; }
+        .queue-gen-status { padding: 12px; border-radius: 6px; margin-bottom: 15px; font-size: 0.95rem; display: none; }
+        .train-status { padding: 15px; border-radius: 8px; background: #fafafa; border: 1px solid #eee; font-size: 0.9rem; margin-top: 15px; white-space: pre-wrap; font-family: inherit; }
+        .train-status .train-log { background: #263238; color: #aed581; font-family: monospace; font-size: 0.8rem; padding: 10px; border-radius: 6px; margin-top: 10px; max-height: 220px; overflow-y: auto; white-space: pre; }
+        .inline-input { padding: 10px; border: 1px solid #ddd; border-radius: 6px; font-size: 0.95rem; width: 100%; }
+        .dataset-list { margin-top: 10px; font-size: 0.85rem; color: #666; }
+        .dataset-list .ds-item { padding: 6px 10px; background: white; border: 1px solid #eee; border-radius: 6px; margin-top: 6px; display: flex; justify-content: space-between; }
+        .btn-secondary { padding: 10px 22px; border: none; border-radius: 6px; background: #eceff1; color: #455a64; font-size: 0.95rem; cursor: pointer; transition: all 0.3s; }
+        .btn-secondary:hover { background: #cfd8dc; }
+        .btn-danger { padding: 10px 22px; border: none; border-radius: 6px; background: #ffebee; color: #c62828; font-size: 0.95rem; cursor: pointer; transition: all 0.3s; }
+        .btn-danger:hover { background: #ffcdd2; }
+        .train-actions { display: flex; gap: 10px; margin-top: 15px; flex-wrap: wrap; }
+    </style>
+</head>
+<body class="svc-theme">
+    <div class="sound-waves">
+        <div class="wave-bar"></div><div class="wave-bar"></div><div class="wave-bar"></div><div class="wave-bar"></div><div class="wave-bar"></div>
+        <div class="wave-bar"></div><div class="wave-bar"></div><div class="wave-bar"></div><div class="wave-bar"></div><div class="wave-bar"></div>
+        <div class="wave-bar"></div><div class="wave-bar"></div><div class="wave-bar"></div><div class="wave-bar"></div><div class="wave-bar"></div>
+        <div class="wave-bar"></div><div class="wave-bar"></div><div class="wave-bar"></div><div class="wave-bar"></div><div class="wave-bar"></div>
+    </div>
+    <div class="floating-notes">
+        <div class="note">♪</div><div class="note">♫</div><div class="note">♬</div><div class="note">♭</div>
+        <div class="note">♮</div><div class="note">♯</div><div class="note">𝎼</div><div class="note">𝄢</div>
+    </div>
+
+    <div class="app-container">
+        <div class="header-actions">
+            <div class="health-status">
+                <div class="health-dot online" id="healthDot"></div>
+                <span id="healthText">在线</span>
+            </div>
+        </div>
+        <div class="container">
+            <a href="../index.html" class="nav-back">← 返回模型列表</a>
+            <header>
+                <h1>🎤 so-vits-svc</h1>
+                <p>歌声转换（SVC）—— 音色来自训练好的模型，支持在线训练</p>
+            </header>
+            <div class="main-interface">
+                <div class="model-badge"><span>🎤</span><span>so-vits-svc</span></div>
+
+                <div class="info-box">
+                    💡 so-vits-svc 是 <strong>音频 → 音频</strong> 的<strong>歌声转换</strong>：输出保留源音频的<strong>旋律与内容</strong>，
+                    音色换成<strong>训练好的模型音色</strong>（不是参考音频）。<br>
+                    <span style="font-size:0.85rem;color:#ad1457">没有现成模型？先切到「🎧 训练」页签，用目标说话人的干声训练一个，训练完自动出现在转换页的模型列表里。</span>
+                </div>
+
+                <div id="statusMessage" class="status-message"></div>
+
+                <div class="mode-tabs">
+                    <div class="mode-tab active" onclick="switchModeTab('convert')" id="tabConvert">🎤 歌声转换</div>
+                    <div class="mode-tab" onclick="switchModeTab('train')" id="tabTrain">🎧 训练模型</div>
+                </div>
+
+                <!-- ==================== 转换页签 ==================== -->
+                <div id="mode-convert" class="mode-content active">
+                    <div class="upload-section">
+                        <label>① 源音频（要保留旋律与内容的歌声/语音）</label>
+                        <label for="sourceAudioFile" class="upload-area" id="sourceUploadArea">
+                            <span class="upload-text" id="sourceUploadText">📁 点击或拖拽上传源音频</span>
+                            <input type="file" id="sourceAudioFile" accept=".wav,.mp3,.m4a,.flac,.ogg,.aac,audio/*">
+                        </label>
+                        <div class="upload-tip">支持 wav/mp3/m4a/flac 等；建议干声（无伴奏），有伴奏会自动分切片处理但质量下降</div>
+                    </div>
+
+                    <div class="param-section">
+                        <div class="param-grid">
+                            <div class="param-item">
+                                <label for="modelSelect">② 转换模型（models/sovits/）</label>
+                                <select id="modelSelect" class="inline-input" onchange="onModelChange()">
+                                    <option value="">-- 请选择模型 --</option>
+                                </select>
+                                <div id="noModelWarning" class="upload-tip" style="display:none;color:#d97706">
+                                    ⚠ 暂无已训练模型，请先到「🎧 训练」页签训练一个
+                                </div>
+                            </div>
+                            <div class="param-item">
+                                <label for="speakerSelect">③ 模型内说话人</label>
+                                <select id="speakerSelect" class="inline-input">
+                                    <option value="">-- 先选择模型 --</option>
+                                </select>
+                            </div>
+                            <div class="param-item">
+                                <label for="trans">变调（半音，男↔女声 ±12）</label>
+                                <input type="range" id="trans" min="-24" max="24" step="1" value="0" oninput="updateParamLabels()">
+                                <span class="preset-val" id="transVal">0 半音</span>
+                            </div>
+                            <div class="param-item">
+                                <label for="f0Predictor">F0 预测器</label>
+                                <select id="f0Predictor" class="inline-input">
+                                    <option value="rmvpe" selected>rmvpe（推荐，唱歌）</option>
+                                    <option value="fcpe">fcpe（更快）</option>
+                                    <option value="pm">pm（最快，语音）</option>
+                                </select>
+                            </div>
+                            <div class="param-item">
+                                <label for="autoF0">
+                                    <input type="checkbox" id="autoF0" checked style="margin-right:6px">自动预测 F0（歌声开启，语音关闭）
+                                </label>
+                            </div>
+                            <div class="param-item">
+                                <label for="shallowDiff">
+                                    <input type="checkbox" id="shallowDiff" style="margin-right:6px">浅层扩散（需模型含扩散分量，音质更好）
+                                </label>
+                            </div>
+                            <div class="param-item" id="kStepItem" style="display:none">
+                                <label for="kStep">浅扩散步数 k_step</label>
+                                <input type="range" id="kStep" min="1" max="100" step="1" value="100" oninput="updateParamLabels()">
+                                <span class="preset-val" id="kStepVal">100</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <button class="btn-generate svc" id="generateBtn" onclick="addToQueue()">
+                        <span id="btnText">🎤 开始转换</span>
+                    </button>
+
+                    <div id="resultSection" class="result-section" style="display:none;">
+                        <div id="queueGenStatus" class="queue-gen-status"></div>
+                        <audio controls id="audioPlayer" style="width:100%; display:none;"></audio>
+                        <a id="downloadLink" href="#" download style="display:none;" class="btn-download">⬇ 下载转换结果</a>
+                    </div>
+                </div>
+
+                <!-- ==================== 训练页签 ==================== -->
+                <div id="mode-train" class="mode-content">
+                    <div class="upload-section">
+                        <label>① 训练信息</label>
+                        <div class="param-grid">
+                            <div class="param-item">
+                                <label for="trainName">训练名（即产出模型名，字母数字-_）</label>
+                                <input type="text" id="trainName" class="inline-input" placeholder="如: my-voice">
+                            </div>
+                            <div class="param-item">
+                                <label for="trainSpeaker">数据集内说话人名（字母数字-_）</label>
+                                <input type="text" id="trainSpeaker" class="inline-input" placeholder="如: singer1">
+                            </div>
+                        </div>
+                        <div class="upload-tip">产出模型目录 models/sovits/&lt;训练名&gt;/，训练完成后在「🎤 歌声转换」页签可选</div>
+                    </div>
+
+                    <div class="upload-section">
+                        <label>② 训练音频（目标说话人的<strong>干声</strong>，可多选）</label>
+                        <label for="trainAudioFiles" class="upload-area" id="trainUploadArea">
+                            <span class="upload-text" id="trainUploadText">📁 点击或拖拽上传训练音频（可多选）</span>
+                            <input type="file" id="trainAudioFiles" accept=".wav,.mp3,.m4a,.flac,.ogg,.aac,audio/*" multiple>
+                        </label>
+                        <div class="upload-tip">建议 50~200 条、每条 2~10 秒、共 30 分钟以上的干声（无伴奏无混响）；任意常见格式，上传后自动重采样 44.1kHz 单声道</div>
+                    </div>
+
+                    <div class="param-section">
+                        <div class="param-grid">
+                            <div class="param-item">
+                                <label for="trainEpochs">训练轮数</label>
+                                <input type="range" id="trainEpochs" min="10" max="1000" step="10" value="200" oninput="updateParamLabels()">
+                                <span class="preset-val" id="trainEpochsVal">200 轮</span>
+                            </div>
+                            <div class="param-item">
+                                <label for="trainBatch">批大小（4090 建议 6）</label>
+                                <input type="range" id="trainBatch" min="1" max="16" step="1" value="6" oninput="updateParamLabels()">
+                                <span class="preset-val" id="trainBatchVal">6</span>
+                            </div>
+                            <div class="param-item">
+                                <label for="trainF0">预处理 F0 预测器</label>
+                                <select id="trainF0" class="inline-input">
+                                    <option value="rmvpe" selected>rmvpe（推荐，唱歌）</option>
+                                    <option value="fcpe">fcpe</option>
+                                </select>
+                            </div>
+                            <div class="param-item">
+                                <label for="trainDiff">
+                                    <input type="checkbox" id="trainDiff" style="margin-right:6px">同时训练浅扩散模型（时长翻倍，转换可用浅扩散提音质）
+                                </label>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="train-actions">
+                        <button class="btn-generate svc" style="flex:1" onclick="startTraining()">🎧 开始训练</button>
+                        <button class="btn-secondary" id="btnResume" onclick="resumeTraining()" style="display:none">▶ 续训</button>
+                        <button class="btn-danger" id="btnStop" onclick="stopTraining()" style="display:none">⏹ 停止</button>
+                    </div>
+
+                    <div id="trainStatusBox" class="train-status" style="display:none">
+                        <div id="trainStatusHead"></div>
+                        <div id="trainLogBox" class="train-log" style="display:none"></div>
+                    </div>
+
+                    <div class="param-section" style="margin-top:20px">
+                        <label style="font-size:0.9rem;color:#666;font-weight:500;display:block;margin-bottom:8px">已上传数据集</label>
+                        <div id="datasetList" class="dataset-list">加载中...</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let sourceAudioPath = null;
+        let sovitsModels = [];
+        let selectedModel = null;
+        let pollingTaskId = null;
+        let trainPollTimer = null;
+
+        function updateParamLabels() {
+            const trans = document.getElementById('trans').value;
+            document.getElementById('transVal').textContent = trans + ' 半音';
+            const k = document.getElementById('kStep').value;
+            document.getElementById('kStepVal').textContent = k;
+            document.getElementById('trainEpochsVal').textContent = document.getElementById('trainEpochs').value + ' 轮';
+            document.getElementById('trainBatchVal').textContent = document.getElementById('trainBatch').value;
+        }
+
+        // 页签切换
+        function switchModeTab(tab) {
+            document.querySelectorAll('.mode-tab').forEach(t => t.classList.remove('active'));
+            document.querySelectorAll('.mode-content').forEach(c => c.classList.remove('active'));
+            document.getElementById(tab === 'convert' ? 'tabConvert' : 'tabTrain').classList.add('active');
+            document.getElementById(tab === 'convert' ? 'mode-convert' : 'mode-train').classList.add('active');
+            if (tab === 'convert') loadModels();
+            else pollTrainStatus();
+        }
+
+        // ============ 转换页签 ============
+        async function loadModels() {
+            try {
+                const resp = await VersTTS.apiFetch(`${VersTTS.API_BASE}/tts/sovits/models`);
+                const data = await resp.json();
+                const select = document.getElementById('modelSelect');
+                const warning = document.getElementById('noModelWarning');
+                sovitsModels = (data.models || []);
+                // 保留当前选择
+                const prev = select.value;
+                select.innerHTML = '<option value="">-- 请选择模型 --</option>';
+                sovitsModels.forEach(m => {
+                    const opt = document.createElement('option');
+                    opt.value = m.name;
+                    const spk = (m.speakers || []).join('/');
+                    opt.textContent = `${m.name}（说话人: ${spk || '?'}${m.diffusion ? '，含扩散' : ''}）`;
+                    select.appendChild(opt);
+                });
+                if (prev && sovitsModels.some(m => m.name === prev)) select.value = prev;
+                warning.style.display = sovitsModels.length === 0 ? 'block' : 'none';
+                onModelChange();
+            } catch (e) {
+                console.error('加载模型列表失败:', e);
+            }
+        }
+
+        function onModelChange() {
+            const select = document.getElementById('modelSelect');
+            const spkSelect = document.getElementById('speakerSelect');
+            selectedModel = sovitsModels.find(m => m.name === select.value) || null;
+            spkSelect.innerHTML = '';
+            if (!selectedModel) {
+                spkSelect.innerHTML = '<option value="">-- 先选择模型 --</option>';
+                return;
+            }
+            (selectedModel.speakers || []).forEach(s => {
+                const opt = document.createElement('option');
+                opt.value = s;
+                opt.textContent = s;
+                spkSelect.appendChild(opt);
+            });
+            // 浅扩散仅对含扩散分量的模型开放
+            const diff = !!selectedModel.diffusion;
+            document.getElementById('shallowDiff').disabled = !diff;
+            document.getElementById('shallowDiff').checked = false;
+            document.getElementById('shallowDiff').parentElement.style.opacity = diff ? '1' : '0.5';
+            document.getElementById('kStepItem').style.display = 'none';
+        }
+
+        async function uploadSourceAudio(file) {
+            if (!file) return;
+            const okType = file.type.startsWith('audio/') || /\.(wav|mp3|m4a|flac|ogg|aac)$/i.test(file.name);
+            if (!okType) { VersTTS.showStatus('请上传音频文件（wav/mp3 等）', true); return; }
+            try {
+                VersTTS.showStatus('正在上传源音频...');
+                const formData = new FormData();
+                formData.append('file', file);
+                const resp = await VersTTS.apiFetch(`${VersTTS.API_BASE}/tts/sovits/upload-source`, {
+                    method: 'POST', body: formData
+                });
+                const data = await resp.json();
+                if (data.success) {
+                    sourceAudioPath = data.path;
+                    document.getElementById('sourceUploadArea').classList.add('has-file');
+                    document.getElementById('sourceUploadText').textContent = `✅ 已上传: ${file.name}`;
+                    VersTTS.showStatus('源音频上传完成');
+                } else {
+                    throw new Error(data.detail || '上传失败');
+                }
+            } catch (e) {
+                VersTTS.showStatus('上传源音频失败: ' + e.message, true);
+            }
+        }
+
+        function collectParams() {
+            if (!sourceAudioPath) { VersTTS.showStatus('请上传源音频', true); return null; }
+            if (!selectedModel) { VersTTS.showStatus('请选择转换模型（没有模型请先训练）', true); return null; }
+            const speaker = document.getElementById('speakerSelect').value;
+            if (!speaker) { VersTTS.showStatus('请选择模型内说话人', true); return null; }
+            const shallowDiff = document.getElementById('shallowDiff').checked;
+            return {
+                model: 'sovits',
+                mode: 'convert',
+                // task submit 要求 text 非空；歌声转换无文本，用源音频名占位
+                text: `歌声转换：${sourceAudioPath}`,
+                source_audio: sourceAudioPath,
+                model_name: selectedModel.name,
+                speaker: speaker,
+                trans: document.getElementById('trans').value,
+                f0_predictor: document.getElementById('f0Predictor').value,
+                auto_predict_f0: document.getElementById('autoF0').checked,
+                shallow_diffusion: shallowDiff,
+                k_step: shallowDiff ? document.getElementById('kStep').value : 100,
+            };
+        }
+
+        // 加入任务队列（单条）
+        async function addToQueue() {
+            const params = collectParams();
+            if (!params) return;
+            // 队列机制：提交后不锁按钮，进度反馈交给 startPollingTask 的状态条
+            try {
+                const formData = new FormData();
+                Object.entries(params).forEach(([k, v]) => formData.append(k, v));
+                const response = await VersTTS.apiFetch(`${VersTTS.API_BASE}/tasks/submit`, {
+                    method: 'POST', body: formData
+                });
+                const data = await response.json();
+                if (data.success) {
+                    const queueMsg = data.queue_position !== null ? ` (队列位置: ${data.queue_position + 1})` : '';
+                    VersTTS.showStatus(`已加入转换队列${queueMsg}，完成后将自动显示结果...`);
+                    startPollingTask(data.task_id);
+                } else {
+                    throw new Error(data.message || '提交失败');
+                }
+            } catch (error) {
+                VersTTS.showStatus('提交任务失败: ' + error.message, true);
+            }
+        }
+
+        function startPollingTask(taskId) {
+            stopPollingTask();
+            pollingTaskId = taskId;
+            const resultSection = document.getElementById('resultSection');
+            const audioPlayer = document.getElementById('audioPlayer');
+            const downloadLink = document.getElementById('downloadLink');
+            if (audioPlayer) audioPlayer.style.display = 'none';
+            if (downloadLink) downloadLink.style.display = 'none';
+            resultSection.style.display = 'block';
+            const statusEl = document.getElementById('queueGenStatus');
+            statusEl.style.display = 'block';
+            statusEl.style.background = '#e3f2fd';
+            statusEl.style.color = '#1565c0';
+            statusEl.innerHTML = '⏳ 任务已提交到队列，正在等待执行...';
+            resultSection.scrollIntoView({ behavior: 'smooth' });
+
+            VersTTS.subscribeTask(taskId, {
+                onCompleted: (data) => { displayTaskResult(data); },
+                onFailed: (data) => {
+                    statusEl.innerHTML = '❌ 转换失败: ' + (data.error_message || '未知错误');
+                    statusEl.style.background = '#ffebee';
+                    statusEl.style.color = '#c62828';
+                    VersTTS.showStatus('转换失败: ' + (data.error_message || ''), true);
+                },
+                onProcessing: (data) => {
+                    statusEl.innerHTML = '🎤 正在转换，请稍候（首次需加载模型，可能耗时 10-30 秒）...';
+                    statusEl.style.background = '#fff3e0';
+                    statusEl.style.color = '#e65100';
+                },
+                onQueued: (data) => {
+                    statusEl.innerHTML = '⏳ 排队中，请稍候...';
+                    statusEl.style.background = '#ecfeff';
+                    statusEl.style.color = '#0e7490';
+                },
+                onError: (msg) => {
+                    statusEl.innerHTML = `⚠️ 获取任务状态失败：${msg}<br>可前往 <a href="tasks.html">任务列表</a> 查看`;
+                    statusEl.style.background = '#ffebee';
+                    statusEl.style.color = '#c62828';
+                }
+            });
+        }
+
+        function stopPollingTask() {
+            if (pollingTaskId) { VersTTS.unsubscribeTask(pollingTaskId); }
+            pollingTaskId = null;
+        }
+
+        function displayTaskResult(taskData) {
+            VersTTS.displayTaskResult(taskData, { prefix: 'sovits' });
+            document.getElementById('queueGenStatus').style.display = 'none';
+        }
+
+        // ============ 训练页签 ============
+        async function uploadTrainAudio(files) {
+            if (!files || files.length === 0) return;
+            const trainName = document.getElementById('trainName').value.trim();
+            const speaker = document.getElementById('trainSpeaker').value.trim();
+            if (!/^[a-zA-Z0-9_-]+$/.test(trainName)) {
+                VersTTS.showStatus('请先填写训练名（仅字母数字-_）', true); return;
+            }
+            if (!/^[a-zA-Z0-9_-]+$/.test(speaker)) {
+                VersTTS.showStatus('请先填写说话人名（仅字母数字-_）', true); return;
+            }
+            try {
+                VersTTS.showStatus(`正在上传 ${files.length} 个训练音频...`);
+                const formData = new FormData();
+                formData.append('train_name', trainName);
+                formData.append('speaker', speaker);
+                for (const f of files) formData.append('files', f);
+                const resp = await VersTTS.apiFetch(`${VersTTS.API_BASE}/tts/sovits/train/upload`, {
+                    method: 'POST', body: formData
+                });
+                const data = await resp.json();
+                if (data.success) {
+                    document.getElementById('trainUploadArea').classList.add('has-file');
+                    document.getElementById('trainUploadText').textContent = `✅ 已上传 ${data.saved} 个文件（本次批次）`;
+                    VersTTS.showStatus(`训练音频上传完成（${data.saved} 个文件已保存）`);
+                    loadDatasets();
+                } else {
+                    throw new Error(data.detail || '上传失败');
+                }
+            } catch (e) {
+                VersTTS.showStatus('上传训练音频失败: ' + e.message, true);
+            }
+        }
+
+        function collectTrainForm() {
+            return {
+                train_name: document.getElementById('trainName').value.trim(),
+                epochs: document.getElementById('trainEpochs').value,
+                batch_size: document.getElementById('trainBatch').value,
+                fp16: 'true',
+                use_diffusion: document.getElementById('trainDiff').checked ? 'true' : 'false',
+                f0_predictor: document.getElementById('trainF0').value,
+            };
+        }
+
+        async function startTraining() {
+            const form = collectTrainForm();
+            if (!/^[a-zA-Z0-9_-]+$/.test(form.train_name)) {
+                VersTTS.showStatus('训练名仅允许字母数字-_', true); return;
+            }
+            try {
+                const formData = new FormData();
+                Object.entries(form).forEach(([k, v]) => formData.append(k, v));
+                const resp = await VersTTS.apiFetch(`${VersTTS.API_BASE}/tts/sovits/train/start`, {
+                    method: 'POST', body: formData
+                });
+                const data = await resp.json();
+                if (data.success) {
+                    VersTTS.showStatus(`训练 ${form.train_name} 已启动`);
+                    pollTrainStatus();
+                } else {
+                    throw new Error(data.detail || data.message || '启动失败');
+                }
+            } catch (e) {
+                VersTTS.showStatus('启动训练失败: ' + e.message, true);
+            }
+        }
+
+        async function stopTraining() {
+            if (!confirm('确定停止训练？进度保留，可稍后续训。')) return;
+            try {
+                const resp = await VersTTS.apiFetch(`${VersTTS.API_BASE}/tts/sovits/train/stop`, { method: 'POST' });
+                const data = await resp.json();
+                VersTTS.showStatus(data.message || '已停止');
+                pollTrainStatus();
+            } catch (e) {
+                VersTTS.showStatus('停止失败: ' + e.message, true);
+            }
+        }
+
+        async function resumeTraining() {
+            const form = collectTrainForm();
+            if (!form.train_name) { VersTTS.showStatus('请在训练名中填入要续训的名称', true); return; }
+            try {
+                const formData = new FormData();
+                Object.entries(form).forEach(([k, v]) => formData.append(k, v));
+                const resp = await VersTTS.apiFetch(`${VersTTS.API_BASE}/tts/sovits/train/resume`, {
+                    method: 'POST', body: formData
+                });
+                const data = await resp.json();
+                if (data.success) { VersTTS.showStatus('续训已启动'); pollTrainStatus(); }
+                else throw new Error(data.detail || '续训失败');
+            } catch (e) {
+                VersTTS.showStatus('续训失败: ' + e.message, true);
+            }
+        }
+
+        async function pollTrainStatus() {
+            let busy = false;
+            try {
+                const resp = await VersTTS.apiFetch(`${VersTTS.API_BASE}/tts/sovits/train/status`);
+                const data = await resp.json();
+                const train = data.train || {};
+                const box = document.getElementById('trainStatusBox');
+                const head = document.getElementById('trainStatusHead');
+                const logBox = document.getElementById('trainLogBox');
+                busy = ['preprocessing', 'training', 'training_diffusion'].includes(train.state);
+                document.getElementById('btnStop').style.display = busy ? 'inline-block' : 'none';
+                document.getElementById('btnResume').style.display = (!busy && train.train_name) ? 'inline-block' : 'none';
+                if (train.state && train.state !== 'idle') {
+                    box.style.display = 'block';
+                    let line = '';
+                    if (busy) {
+                        const step = train.state === 'preprocessing' ? (train.current_step || '预处理') : '训练中';
+                        const ep = train.epoch ? `Epoch ${train.epoch}/${train.total_epochs}` : '';
+                        const loss = train.loss ? `Loss ${train.loss}` : '';
+                        line = `⏳ ${train.train_name} — ${step}${ep ? '，' + ep : ''}${loss ? '，' + loss : ''}`;
+                    } else if (train.state === 'completed') {
+                        line = `✅ ${train.train_name} 训练完成！模型已保存，切换到「🎤 歌声转换」页签即可使用`;
+                    } else if (train.state === 'failed') {
+                        line = `❌ ${train.train_name} 训练失败：${train.error || '未知错误'}`;
+                    } else if (train.state === 'idle' && train.error) {
+                        line = `ℹ️ ${train.train_name}：${train.error}`;
+                    } else {
+                        line = `ℹ️ ${train.train_name} — ${train.state}`;
+                    }
+                    head.textContent = line;
+                    if (train.log_tail) {
+                        logBox.style.display = 'block';
+                        logBox.textContent = train.log_tail;
+                        logBox.scrollTop = logBox.scrollHeight;
+                    }
+                } else {
+                    box.style.display = 'none';
+                }
+            } catch (e) { /* 服务未启动时静默 */ }
+            // 训练中 5s 轮询，空闲 15s
+            clearTimeout(trainPollTimer);
+            trainPollTimer = setTimeout(pollTrainStatus, busy ? 5000 : 15000);
+        }
+
+        async function loadDatasets() {
+            try {
+                const resp = await VersTTS.apiFetch(`${VersTTS.API_BASE}/tts/sovits/train/datasets`);
+                const data = await resp.json();
+                const el = document.getElementById('datasetList');
+                const items = data.datasets || [];
+                if (items.length === 0) { el.innerHTML = '<span style="color:#999">暂无数据集，上传训练音频后自动创建</span>'; return; }
+                el.innerHTML = items.map(d =>
+                    `<div class="ds-item"><span>📦 ${d.name}</span><span>${d.audio_count} 条音频</span></div>`
+                ).join('');
+            } catch (e) {
+                document.getElementById('datasetList').innerHTML = '<span style="color:#d97706">加载失败（so-vits-svc 服务未运行？）</span>';
+            }
+        }
+
+        // 上传区交互：点击选文件 + 拖拽上传（与 meanvc 页面同构）
+        const UPLOAD_AREAS = [
+            { areaId: 'sourceUploadArea', inputId: 'sourceAudioFile', handler: (f) => uploadSourceAudio(f) },
+            { areaId: 'trainUploadArea', inputId: 'trainAudioFiles', handler: (fs) => uploadTrainAudio(fs), multiple: true },
+        ];
+        UPLOAD_AREAS.forEach(cfg => {
+            const input = document.getElementById(cfg.inputId);
+            const area = document.getElementById(cfg.areaId);
+            input.addEventListener('change', function(e) {
+                if (cfg.multiple) { if (e.target.files.length) cfg.handler(Array.from(e.target.files)); }
+                else if (e.target.files[0]) cfg.handler(e.target.files[0]);
+                // 清空 value，使同名文件二次选择也能再次触发 change
+                e.target.value = '';
+            });
+            ['dragenter', 'dragover'].forEach(evt => area.addEventListener(evt, function(e) {
+                e.preventDefault(); e.stopPropagation();
+                area.classList.add('drag-over');
+            }));
+            ['dragleave', 'drop'].forEach(evt => area.addEventListener(evt, function(e) {
+                e.preventDefault(); e.stopPropagation();
+                area.classList.remove('drag-over');
+            }));
+            area.addEventListener('drop', function(e) {
+                const files = e.dataTransfer && e.dataTransfer.files;
+                if (!files || files.length === 0) return;
+                if (cfg.multiple) cfg.handler(Array.from(files));
+                else cfg.handler(files[0]);
+            });
+        });
+
+        // 浅扩散勾选联动 k_step 显示
+        document.getElementById('shallowDiff').addEventListener('change', function() {
+            document.getElementById('kStepItem').style.display = this.checked ? 'flex' : 'none';
+        });
+
+        // 初始化（先检查登录状态）
+        if (VersTTS.checkAuth()) {
+            loadModels();
+            loadDatasets();
+            updateParamLabels();
+            VersTTS.checkHealth();
+        }
+    </script>
+</body>
+</html>

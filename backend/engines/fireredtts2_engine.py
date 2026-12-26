@@ -34,6 +34,9 @@ def get_fireredtts2_model():
             system_logger.info(f"【模型加载】FireRedTTS2 从路径: {model_path}")
 
             device = "cuda" if torch.cuda.is_available() else "cpu"
+            # bf16 推理：CUDA 且显卡支持 bf16 时开启，显存可降至 ~9GB，减少 OOM 风险。
+            # 原生在不支持时会自动回退（fireredtts2.py 内部处理）。
+            use_bf16 = torch.cuda.is_available() and torch.cuda.is_bf16_supported()
 
             max_retries = 2
             for attempt in range(max_retries):
@@ -41,7 +44,8 @@ def get_fireredtts2_model():
                     models["fireredtts2"] = FireRedTTS2(
                         pretrained_dir=model_path,
                         gen_type="monologue",
-                        device=device
+                        device=device,
+                        use_bf16=use_bf16
                     )
                     break
                 except RuntimeError as e:

@@ -5,6 +5,7 @@ transformers 兼容层
 """
 
 import sys
+from backend.logger_config import system_logger
 import transformers
 from packaging import version
 
@@ -39,10 +40,10 @@ if TRANSFORMERS_VERSION < version.parse("5.0.0"):
                     Qwen3TTSConfig
                 )
                 transformers.CONFIG_MAPPING.register("qwen3_tts", Qwen3TTSConfig, exist_ok=True)
-                print(f"[兼容层] 已注册 qwen3_tts 配置类")
+                system_logger.info(f"[兼容层] 已注册 qwen3_tts 配置类")
             except ImportError:
-                print(f"[兼容层] 无法导入 qwen_tts 配置，Qwen3-TTS 可能需要手动加载")
+                system_logger.info(f"[兼容层] 无法导入 qwen_tts 配置，Qwen3-TTS 可能需要手动加载")
     
-    print(f"[兼容层] transformers {transformers.__version__} 兼容层加载完成")
+    system_logger.info(f"[兼容层] transformers {transformers.__version__} 兼容层加载完成")
 else:
-    print(f"[兼容层] transformers {transformers.__version__} 已原生支持所需功能")
+    system_logger.info(f"[兼容层] transformers {transformers.__version__} 已原生支持所需功能")

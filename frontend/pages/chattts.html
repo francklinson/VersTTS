@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>ChatTTS - VersTTS</title>
     <link rel="icon" type="image/svg+xml" href="../assets/logo.svg">
-    <link rel="stylesheet" href="../assets/css/common.css?v=7">
+    <link rel="stylesheet" href="../assets/css/common.css?v=9">
     <style>
         .chattts-theme { --primary-color: #2196f3; }
         .btn-generate.chattts { background: linear-gradient(135deg, #2196f3 0%, #1976d2 100%); }
@@ -86,14 +86,15 @@
                     </p>
                 </div>
 
-                <button class="btn-generate chattts" id="generateBtn" onclick="generateTTS()">
+                <button class="btn-generate chattts" id="generateBtn" onclick="addToQueue()">
                     <span id="btnText">🎙️ 生成语音</span>
                 </button>
 
                 <div id="resultSection" class="result-section" style="display: none;">
                     <h3>🎵 生成结果</h3>
-                    <audio id="audioPlayer" class="audio-player" controls></audio>
-                    <a id="downloadLink" class="btn-download" href="#" download>
+                    <div id="resultStatus" style="margin-bottom: 10px; padding: 10px; border-radius: 6px; font-size: 0.9rem;"></div>
+                    <audio id="audioPlayer" class="audio-player" controls style="display:none; width:100%;"></audio>
+                    <a id="downloadLink" class="btn-download" href="#" download style="display: none; margin-top: 10px;">
                         <span>⬇️</span>
                         <span>下载音频</span>
                     </a>
@@ -102,44 +103,111 @@
         </div>
     </div>
 
-    <script src="../assets/js/common.js"></script>
+    <script src="../assets/js/common.js?v=12"></script>
     <script>
-        // 页面特定的生成函数
-        async function generateTTS() {
+        let pollingTaskId = null;
+        window.addEventListener('beforeunload', stopPolling);
+
+        // ==================== 单次生成（加入任务队列） ====================
+        async function addToQueue() {
             const text = document.getElementById('textInput').value.trim();
-            const temperature = document.getElementById('temperature').value;
-            const topP = document.getElementById('topP').value;
-            const topK = document.getElementById('topK').value;
+            if (!text) { VersTTS.showStatus('请输入要转换的文本', true); return; }
 
-            if (!text) {
-                VersTTS.showStatus('请输入要转换的文本', true);
-                return;
-            }
-
+            // 提交后禁用按钮，防止排队等待期间重复点击提交多个重复任务
             const btn = document.getElementById('generateBtn');
-            const btnText = document.getElementById('btnText');
-            VersTTS.setButtonLoading(btn, btnText, true);
+            btn.disabled = true;
+
+            document.getElementById('audioPlayer').style.display = 'none';
+            document.getElementById('downloadLink').style.display = 'none';
+            stopPolling();
+
+            const resultSection = document.getElementById('resultSection');
+            const resultStatus = document.getElementById('resultStatus');
+            resultSection.style.display = 'block';
+            resultStatus.innerHTML = '⏳ 任务已提交到队列，正在等待执行...';
+            resultStatus.style.background = '#ecfeff';
+            resultStatus.style.color = '#0e7490';
+            resultSection.scrollIntoView({ behavior: 'smooth' });
 
             try {
-                const formData = new FormData();
-                formData.append('text', text);
-                formData.append('temperature', temperature);
-                formData.append('top_P', topP);
-                formData.append('top_K', topK);
-
-                const data = await VersTTS.postForm('/tts/chattts', formData);
+                const formData = buildRequestFormData();
+                const response = await VersTTS.apiFetch(`${VersTTS.API_BASE}/tasks/submit`, {
+                    method: 'POST',
+                    body: formData
+                });
+                const data = await response.json();
 
                 if (data.success) {
-                    VersTTS.showResult(data);
-                    VersTTS.showStatus('语音生成成功！(随机音色)');
+                    const queueMsg = data.queue_position !== null && data.queue_position !== undefined ? ` (队列位置: ${data.queue_position + 1})` : '';
+                    VersTTS.showStatus(`已加入生成队列${queueMsg}，生成完成后将自动显示结果...`);
+                    startPollingTask(data.task_id);
                 } else {
-                    throw new Error(data.message || '生成失败');
+                    btn.disabled = false;
+                    throw new Error(data.message || data.detail || '提交失败');
                 }
             } catch (error) {
-                VersTTS.showStatus('生成失败: ' + error.message, true);
-            } finally {
-                VersTTS.setButtonLoading(btn, btnText, false);
+                btn.disabled = false;
+                VersTTS.showStatus('提交任务失败: ' + error.message, true);
             }
+        }
+
+        function buildRequestFormData() {
+            const formData = new FormData();
+            formData.append('text', document.getElementById('textInput').value.trim());
+            formData.append('model', 'chattts');
+            formData.append('mode', 'random');
+            // ChatTTS 采样参数（随机音色，无 speaker）
+            formData.append('temperature', document.getElementById('temperature').value);
+            formData.append('top_P', document.getElementById('topP').value);
+            formData.append('top_K', document.getElementById('topK').value);
+            return formData;
+        }
+
+        // ==================== 任务事件订阅（SSE 实时通知 + 轮询兜底）====================
+        function startPollingTask(taskId) {
+            stopPolling();
+            pollingTaskId = taskId;
+            VersTTS.subscribeTask(taskId, {
+                onCompleted: (data) => {
+                    document.getElementById('generateBtn').disabled = false;
+                    displayTaskResult(data);
+                },
+                onFailed: (data) => {
+                    const resultStatus = document.getElementById('resultStatus');
+                    resultStatus.innerHTML = `❌ 生成失败: ${data.error_message || '未知错误'}`;
+                    resultStatus.style.background = '#ffebee';
+                    resultStatus.style.color = '#c62828';
+                    document.getElementById('generateBtn').disabled = false;
+                },
+                onProcessing: (data) => {
+                    const resultStatus = document.getElementById('resultStatus');
+                    resultStatus.innerHTML = '🔧 正在生成音频，请稍候...';
+                    resultStatus.style.background = '#fff3e0';
+                    resultStatus.style.color = '#e65100';
+                },
+                onQueued: (data) => {
+                    const resultStatus = document.getElementById('resultStatus');
+                    resultStatus.innerHTML = '⏳ 排队中，请稍候...';
+                    resultStatus.style.background = '#ecfeff';
+                    resultStatus.style.color = '#0e7490';
+                },
+                onError: (msg) => {
+                    const resultStatus = document.getElementById('resultStatus');
+                    resultStatus.innerHTML = `❌ 获取任务状态失败：${msg}<br>可前往 <a href="tasks.html">任务列表</a> 查看`;
+                    resultStatus.style.background = '#ffebee';
+                    resultStatus.style.color = '#c62828';
+                    document.getElementById('generateBtn').disabled = false;
+                }
+            });
+        }
+
+        function stopPolling() {
+            if (pollingTaskId) { VersTTS.unsubscribeTask(pollingTaskId); }
+            pollingTaskId = null;
+        }
+
+        function displayTaskResult(taskData) {
+            VersTTS.displayTaskResult(taskData, { prefix: 'chattts' });
         }
 
         // 初始化页面

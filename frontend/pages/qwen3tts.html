@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Qwen3-TTS - VersTTS</title>
     <link rel="icon" type="image/svg+xml" href="../assets/logo.svg">
-    <link rel="stylesheet" href="../assets/css/common.css?v=7">
+    <link rel="stylesheet" href="../assets/css/common.css?v=9">
     <style>
         .qwen3tts-theme { --primary-color: #ff6b35; }
         .btn-generate.qwen3tts { background: linear-gradient(135deg, #ff6b35 0%, #e55a2b 100%); }
@@ -156,8 +156,8 @@
                 <div id="mode-voice_design" class="mode-content">
                     <div class="param-section">
                         <label style="font-weight: 600; margin-bottom: 10px; display: block;">音色描述</label>
-                        <input type="text" id="voiceDesignPrompt" placeholder="例如：一个温柔的女声，说话缓慢清晰（仅支持音色特征描述，不支持方言控制，方言请使用预设音色模式）" style="width: 100%; padding: 10px; border: 1px solid #ddd; border-radius: 6px;">
-                        <p style="font-size: 0.85rem; color: #666; margin-top: 8px;">通过自然语言描述想要的音色特征。如需方言，请使用"预设音色"模式选择Dylan（北京男声）或Eric（成都男声）。</p>
+                        <input type="text" id="voiceDesignPrompt" placeholder="例如：一个温柔的中年女声，语速适中，平静地说话。" style="width: 100%; padding: 10px; border: 1px solid #ddd; border-radius: 6px;">
+                        <p style="font-size: 0.85rem; color: #666; margin-top: 8px;">点击下方属性会自动拼成完整描述句（模型对完整句的音色控制更稳定）。也可在此句基础上手动补充细节。如需方言，请使用"预设音色"模式选择Dylan（北京男声）或Eric（成都男声）。</p>
                         
                         <!-- 常用属性选择器 -->
                         <div class="voice-attributes-section">
@@ -274,12 +274,10 @@
         </div>
     </div>
 
-    <script src="../assets/js/common.js"></script>
-    <script src="../assets/js/polling.js"></script>
+    <script src="../assets/js/common.js?v=12"></script>
+    <script src="../assets/js/polling.js?v=11"></script>
     <script>
-        document.addEventListener('visibilitychange', () => {
-            if (document.hidden) { stopPollingTask(); } else if (pollingTaskId) { startPollingTask(pollingTaskId); }
-        });
+        // 不在 visibilitychange 里停轮询（切标签页会丢 SSE+轮询且无法恢复，详见 common.js 说明）
         window.addEventListener('beforeunload', stopPollingTask);
 
         let currentMode = 'voice_clone';
@@ -432,56 +430,50 @@
         }
 
         // 切换属性（同类别只能选一个）
+        // 按类别记录已选属性，每次重组为符合 Qwen3-TTS VoiceDesign 期望的完整描述句。
+        // VoiceDesign 靠语义理解音色描述，孤立关键词堆叠（如「温柔的，女声」）对性别等
+        // 特征约束力弱，采样时易偏向训练分布中更常见的音色（如男声）。重组为自然句式
+        // （如「一个温柔的中年女声，语速适中，平静地说话。」）可显著提升控制稳定性。
         function onToggleChip(chip) {
             const category = chip.dataset.category;
             const value = chip.dataset.value;
-            const input = document.getElementById('voiceDesignPrompt');
-            
+
             if (chip.classList.contains('selected')) {
                 chip.classList.remove('selected');
-                removeAttributeValue(value);
-                return;
-            }
-            
-            document.querySelectorAll(`.attribute-chip[data-category="${category}"]`).forEach(c => {
-                if (c.classList.contains('selected') && c !== chip) {
-                    c.classList.remove('selected');
-                    const oldValue = c.dataset.value;
-                    removeAttributeValue(oldValue);
-                }
-            });
-            
-            chip.classList.add('selected');
-            addAttributeValue(value);
-        }
-        
-        function addAttributeValue(value) {
-            const input = document.getElementById('voiceDesignPrompt');
-            const current = input.value.trim();
-            
-            if (current) {
-                input.value = current + '，' + value;
             } else {
-                input.value = value;
+                // 同类别单选：取消该类其它已选
+                document.querySelectorAll(`.attribute-chip[data-category="${category}"]`).forEach(c => {
+                    if (c !== chip) c.classList.remove('selected');
+                });
+                chip.classList.add('selected');
             }
+            rebuildVoiceDesignPrompt();
         }
-        
-        function removeAttributeValue(value) {
+
+        // 依据当前已选 chip 重组音色描述句。
+        // 顺序：一个[风格][年龄][性别]，语速[速度]，[语气]说话。
+        function rebuildVoiceDesignPrompt() {
+            const pick = cat => {
+                const el = document.querySelector(`.attribute-chip[data-category="${cat}"].selected`);
+                return el ? el.dataset.value : '';
+            };
+            const style = pick('style');   // 如「温柔的」
+            const age = pick('age');        // 如「中年」
+            const gender = pick('gender');  // 如「女声」
+            const speed = pick('speed');    // 如「适中的」
+            const tone = pick('tone');      // 如「平静地」
+
+            const parts = [];
+            // 基础主语：风格+年龄+性别（如「温柔的中年女声」），无性别则至少有风格/年龄
+            const subject = `${style}${age}${gender}`.trim();
+            if (subject) parts.push(`一个${subject}`);
+            // 语速：去掉末尾「的」转为「语速适中」式
+            if (speed) parts.push(`语速${speed.replace(/的$/, '')}`);
+            // 语气：如「平静地说话」
+            if (tone) parts.push(`${tone}说话`);
+
             const input = document.getElementById('voiceDesignPrompt');
-            let current = input.value.trim();
-            
-            if (current.includes(value + '，')) {
-                current = current.replace(value + '，', '');
-            } else if (current.includes('，' + value)) {
-                current = current.replace('，' + value, '');
-            } else {
-                current = current.replace(value, '');
-            }
-            
-            current = current.replace(/，+/g, '，');
-            current = current.replace(/^，|，$/g, '');
-            
-            input.value = current.trim();
+            input.value = parts.length ? parts.join('，') + '。' : '';
         }
 
         // 验证批量生成数量（自动纠正）
@@ -533,15 +525,6 @@
             const btnText = document.getElementById('batchBtnText');
             VersTTS.setButtonLoading(btn, btnText, true);
 
-            // 显示进度条
-            const progressBar = document.getElementById('progressBar');
-            const progressBarFill = document.getElementById('progressBarFill');
-            const progressText = document.getElementById('progressText');
-            progressBar.classList.add('active');
-            progressText.classList.add('active');
-            progressText.textContent = `正在生成 ${count} 个音频，请稍候...`;
-            progressBarFill.style.width = '30%';
-
             try {
                 const formData = new FormData();
                 formData.append('text', genText);
@@ -558,7 +541,7 @@
                     formData.append('voice_design_prompt', document.getElementById('voiceDesignPrompt').value.trim());
                 }
 
-                const response = await fetch(`${VersTTS.API_BASE}/tts/batch/generate`, {
+                const response = await VersTTS.apiFetch(`${VersTTS.API_BASE}/tts/batch/generate`, {
                     method: 'POST',
                     body: formData
                 });
@@ -566,20 +549,12 @@
                 const data = await response.json();
 
                 if (data.success) {
-                    progressBarFill.style.width = '100%';
-                    progressText.textContent = `已提交 ${data.count} 个任务到队列`;
-                    setTimeout(() => {
-                        progressBar.classList.remove('active');
-                        progressText.classList.remove('active');
-                    }, 5000);
-                    VersTTS.showStatus(`已提交 ${data.count} 个生成任务到队列，请前往任务列表查看进度`);
+                    VersTTS.showStatus(`已提交批量生成任务到队列（数量: ${data.count}），请前往任务列表查看进度`);
                 } else {
                     throw new Error(data.message || '批量生成失败');
                 }
             } catch (error) {
                 VersTTS.showStatus('批量生成失败: ' + error.message, true);
-                progressBar.classList.remove('active');
-                progressText.classList.remove('active');
             } finally {
                 VersTTS.setButtonLoading(btn, btnText, false);
             }
@@ -646,7 +621,7 @@
                 filesArray.forEach(file => formData.append('files', file));
                 formData.append('zip_name', `qwen3tts_batch_${Date.now()}.zip`);
 
-                const response = await fetch(`${VersTTS.API_BASE}/tts/batch/download-zip`, {
+                const response = await VersTTS.apiFetch(`${VersTTS.API_BASE}/tts/batch/download-zip`, {
                     method: 'POST',
                     body: formData
                 });
@@ -672,7 +647,6 @@
 
         // 当前正在轮询的任务ID
         let pollingTaskId = null;
-        let pollingInterval = null;
 
         // 添加到任务队列
         async function addToQueue() {
@@ -702,7 +676,7 @@
                 if (voiceDesignPrompt) formData.append('voice_design_prompt', voiceDesignPrompt);
                 if (instructText) formData.append('instruct_text', instructText);
 
-                const response = await fetch(`${VersTTS.API_BASE}/tasks/submit`, {
+                const response = await VersTTS.apiFetch(`${VersTTS.API_BASE}/tasks/submit`, {
                     method: 'POST',
                     body: formData
                 });
@@ -726,8 +700,6 @@
         function startPollingTask(taskId) {
             stopPollingTask();
             pollingTaskId = taskId;
-            let retryCount = 0;
-            const maxRetries = 180;
 
             // 先显示结果区域为加载状态
             const resultSection = document.getElementById('resultSection');
@@ -747,52 +719,47 @@
             statusEl.innerHTML = '⏳ 任务已提交到队列，正在等待执行...';
             resultSection.scrollIntoView({ behavior: 'smooth' });
 
-            pollingInterval = setInterval(async () => {
-                if (retryCount >= maxRetries) {
-                    stopPollingTask();
-                    if (statusEl) {
-                        statusEl.innerHTML = '⏱️ 任务超时，请到<a href="tasks.html">任务队列</a>页面查看结果';
-                        statusEl.style.background = '#fff3e0';
-                        statusEl.style.color = '#e65100';
+            VersTTS.subscribeTask(taskId, {
+                onCompleted: (data) => {
+                    stopPollingTask();       // 终态解除订阅，释放 SSE 长连接
+                    displayTaskResult(data);
+                },
+                onFailed: (data) => {
+                    stopPollingTask();       // 终态解除订阅，释放 SSE 长连接
+                    const el = document.getElementById('queueGenStatus');
+                    if (el) {
+                        // 用 textContent 渲染后端返回的错误消息，避免 innerHTML 注入风险
+                        el.textContent = '❌ 生成失败: ' + (data.error_message || '未知错误');
+                        el.style.background = '#ffebee';
+                        el.style.color = '#c62828';
                     }
-                    return;
-                }
-                try {
-                    const response = await fetch(`${VersTTS.API_BASE}/tasks/${taskId}/status`);
-                    const data = await response.json();
-                    if (!data.success) { retryCount++; return; }
-
-                    if (data.status === 'completed') {
-                        stopPollingTask();
-                        displayTaskResult(data);
-                    } else if (data.status === 'failed') {
-                        stopPollingTask();
-                        if (statusEl) {
-                            statusEl.innerHTML = '❌ 生成失败: ' + (data.error_message || '未知错误');
-                            statusEl.style.background = '#ffebee';
-                            statusEl.style.color = '#c62828';
-                        }
-                        VersTTS.showStatus('生成失败: ' + (data.error_message || ''), true);
-                    } else if (data.status === 'processing') {
-                        if (statusEl) statusEl.innerHTML = '🔧 正在生成音频，请稍候...';
-                        retryCount++;
-                    } else {
-                        retryCount++;
+                    VersTTS.showStatus('生成失败: ' + (data.error_message || ''), true);
+                },
+                onProcessing: (data) => {
+                    const el = document.getElementById('queueGenStatus');
+                    if (el) el.innerHTML = '🔧 正在生成音频，请稍候...';
+                },
+                onQueued: (data) => {
+                    const el = document.getElementById('queueGenStatus');
+                    if (el) el.innerHTML = '⏳ 任务已提交到队列，正在等待执行...';
+                },
+                onError: (msg) => {
+                    const el = document.getElementById('queueGenStatus');
+                    if (el) {
+                        el.textContent = `⚠️ 获取任务状态失败：${msg}`;
+                        el.style.background = '#ffebee';
+                        el.style.color = '#c62828';
                     }
-                } catch (error) {
-                    console.error('轮询任务状态失败:', error);
-                    retryCount++;
                 }
-            }, 5000);
+            });
         }
 
-        // 停止轮询
+        // 停止轮询（统一以 SSE 订阅为准）
         function stopPollingTask() {
-            if (pollingInterval) {
-                clearInterval(pollingInterval);
-                pollingInterval = null;
+            if (pollingTaskId) {
+                VersTTS.unsubscribeTask(pollingTaskId);
+                pollingTaskId = null;
             }
-            pollingTaskId = null;
         }
 
         // 显示批量任务结果
@@ -853,39 +820,10 @@
 
         // 显示任务结果
         function displayTaskResult(taskData) {
-            if (taskData.batch_results && taskData.batch_results.length > 0) {
-                displayBatchTaskResult(taskData);
-                return;
-            }
-
-            if (taskData.audio_url) {
-                const resultSection = document.getElementById('resultSection');
-                const audioPlayer = document.getElementById('audioPlayer');
-                const downloadLink = document.getElementById('downloadLink');
-                const statusEl = document.getElementById('queueGenStatus');
-
-                const audioUrl = taskData.audio_url.startsWith('http')
-                    ? taskData.audio_url
-                    : `${VersTTS.API_BASE}${taskData.audio_url}`;
-
-                if (audioPlayer) {
-                    audioPlayer.src = audioUrl;
-                    audioPlayer.style.display = 'block';
-                }
-                if (downloadLink) {
-                    downloadLink.href = audioUrl;
-                    downloadLink.download = audioUrl.split('/').pop() || `qwen3tts_${taskData.task_id}.wav`;
-                    downloadLink.style.display = 'inline-flex';
-                }
-                if (statusEl) {
-                    statusEl.innerHTML = '✅ 生成完成！';
-                    statusEl.style.background = '#e8f5e9';
-                    statusEl.style.color = '#2e7d32';
-                }
-
-                resultSection.style.display = 'block';
-                VersTTS.showStatus('音频生成完成！');
-            }
+            VersTTS.displayTaskResult(taskData, {
+                prefix: 'qwen3tts',
+                onBatch: (data) => { displayBatchTaskResult(data); }
+            });
         }
 
         document.addEventListener('DOMContentLoaded', () => {

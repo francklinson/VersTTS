@@ -6,6 +6,15 @@
 
 set -e
 
+# 评审 2567603 #98：外部命令依赖前置校验——set -e 下 bc/du 缺失会让脚本
+# 在中途静默退出而非开头失败
+for _cmd in bc du; do
+    if ! command -v "$_cmd" >/dev/null 2>&1; then
+        echo "错误: 缺少依赖命令 $_cmd，请先安装" >&2
+        exit 1
+    fi
+done
+
 # 颜色定义
 RED='\033[0;31m'
 GREEN='\033[0;32m'
@@ -77,8 +86,11 @@ for dir in "$HUB_DIR"/models--*; do
         dirname=$(basename "$dir")
         is_needed=false
         
+        # 评审 2567603 #81：原子串匹配会让 "bert-base" 命中
+        # "distilbert-base" 等；清单本就是 models--org--name 全名，
+        # 改为目录名全等比对
         for required in "${REQUIRED_MODELS[@]}"; do
-            if [[ "$dirname" == *"$required"* ]]; then
+            if [[ "$dirname" == "$required" ]]; then
                 is_needed=true
                 break
             fi

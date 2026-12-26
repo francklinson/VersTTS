@@ -4,6 +4,7 @@ GPT-SoVITS 路由
 通过独立服务调用 GPT-SoVITS（需要 transformers <=4.50，使用 lib/transformers4 的 4.51.3）
 """
 
+import asyncio
 import os
 import time
 import tempfile
@@ -74,11 +75,11 @@ async def tts_gptsovits(
 
         # 检查独立服务状态
         system_logger.info(f"【GPT-SoVITS】检查独立服务状态...")
-        if not _check_gptsovits_service():
+        if not await asyncio.to_thread(_check_gptsovits_service):
             system_logger.error(f"【GPT-SoVITS】独立服务未运行")
             raise HTTPException(
                 status_code=503,
-                detail="GPT-SoVITS 独立服务未运行。请执行: nohup python gptsovits_service.py > logs/gptsovits_service.log 2>&1 &"
+                detail="GPT-SoVITS 独立服务未运行。请执行: nohup python services/gptsovits_service.py > logs/gptsovits_service.log 2>&1 &"
             )
         system_logger.info(f"【GPT-SoVITS】独立服务运行正常")
 
@@ -133,7 +134,7 @@ async def tts_gptsovits(
 
         system_logger.info(f"【GPT-SoVITS】调用独立服务: {GPTSOVITS_SERVICE_URL}")
         service_start = time.time()
-        response = requests.post(GPTSOVITS_SERVICE_URL, data=data, timeout=120)
+        response = await asyncio.to_thread(requests.post, GPTSOVITS_SERVICE_URL, data=data, timeout=120)
         service_duration = time.time() - service_start
         system_logger.info(f"【GPT-SoVITS】独立服务响应 | 状态码: {response.status_code} | 耗时: {service_duration:.3f}s")
 
@@ -216,7 +217,7 @@ async def asr_gptsovits(audio_path: str = Form(...)):
     """ASR 识别音频，返回文本。用于前端上传参考音频时自动识别参考文本。"""
     GPTSOVITS_ASR_URL = f"http://{GPTSOVITS_HOST}:{GPTSOVITS_PORT}/asr"
     try:
-        response = requests.post(GPTSOVITS_ASR_URL, data={"audio_path": audio_path}, timeout=30)
+        response = await asyncio.to_thread(requests.post, GPTSOVITS_ASR_URL, data={"audio_path": audio_path}, timeout=30)
         if response.status_code != 200:
             raise HTTPException(status_code=response.status_code, detail=response.json().get("detail", "ASR识别失败"))
         return response.json()

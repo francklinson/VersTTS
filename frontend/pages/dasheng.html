@@ -1,0 +1,380 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dasheng 音效生成 - VersTTS</title>
+    <link rel="icon" type="image/svg+xml" href="../assets/logo.svg">
+    <link rel="stylesheet" href="../assets/css/common.css?v=9">
+    <script src="../assets/js/common.js?v=12"></script>
+    <style>
+        .dasheng-theme { --primary-color: #00897b; }
+        .btn-generate.dasheng { background: linear-gradient(135deg, #00897b 0%, #00695c 100%); }
+        .btn-generate.dasheng:hover { box-shadow: 0 8px 25px rgba(0, 137, 123, 0.4); }
+        .info-box { background: #e0f2f1; border-left: 4px solid #00897b; padding: 12px; margin-bottom: 20px; border-radius: 4px; font-size: 0.9rem; color: #004d40; }
+        .desc-section { margin-bottom: 20px; padding: 15px; background: #fafafa; border-radius: 8px; }
+        .desc-section label { font-weight: 600; color: #004d40; display: block; margin-bottom: 8px; }
+        .desc-input { width: 100%; min-height: 80px; padding: 12px; border: 1px solid #ddd; border-radius: 6px; font-size: 0.95rem; font-family: inherit; resize: vertical; }
+        .desc-input:focus { outline: none; border-color: #00897b; }
+        .upload-tip { color: #999; font-size: 0.85rem; margin-top: 6px; }
+        .param-section { margin-bottom: 20px; padding: 15px; background: #fafafa; border-radius: 8px; }
+        .param-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 15px; }
+        .param-item { display: flex; flex-direction: column; }
+        .param-item label { font-size: 0.9rem; color: #666; margin-bottom: 5px; font-weight: 500; }
+        .param-item select, .param-item input[type="number"] { padding: 10px; border: 1px solid #ddd; border-radius: 6px; font-size: 0.95rem; }
+        .result-section { margin-top: 20px; }
+        .queue-gen-status { padding: 12px; border-radius: 6px; margin-bottom: 15px; font-size: 0.95rem; display: none; }
+        /* ---------- 面向非专业用户的辅助 UI（与 yue.html 同构） ---------- */
+        .chip-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+        .chip { padding: 6px 14px; border-radius: 16px; border: 1px solid #00897b; color: #00695c; background: white; cursor: pointer; font-size: 0.85rem; transition: all 0.2s; user-select: none; }
+        .chip:hover { background: #b2dfdb; }
+        .chip.active { background: #00897b; color: white; }
+        .chip-group-label { font-size: 0.8rem; color: #999; margin: 10px 0 0 0; }
+        .example-card { margin-top: 12px; padding: 12px; background: white; border: 1px dashed #00897b; border-radius: 8px; cursor: pointer; transition: all 0.2s; }
+        .example-card:hover { background: #b2dfdb; }
+        .example-card .ex-title { font-weight: 600; color: #00695c; font-size: 0.9rem; }
+        .example-card .ex-desc { color: #666; font-size: 0.83rem; margin-top: 4px; line-height: 1.5; }
+        .tip-pop { position: relative; display: inline-block; margin-left: 6px; cursor: help; }
+        .tip-pop .tip-icon { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; border-radius: 50%; background: #00897b; color: white; font-size: 0.7rem; font-weight: bold; }
+        .tip-pop .tip-text { display: none; position: absolute; bottom: 130%; left: 50%; transform: translateX(-50%); width: 260px; background: #004d40; color: white; padding: 10px 12px; border-radius: 8px; font-size: 0.8rem; line-height: 1.6; font-weight: normal; z-index: 100; box-shadow: 0 4px 12px rgba(0,0,0,0.3); }
+        .tip-pop .tip-text::after { content: ''; position: absolute; top: 100%; left: 50%; transform: translateX(-50%); border: 6px solid transparent; border-top-color: #004d40; }
+        .tip-pop:hover .tip-text { display: block; }
+        .mode-help { font-size: 0.82rem; color: #666; margin-top: 6px; line-height: 1.5; padding: 8px 10px; background: white; border-radius: 6px; }
+        .tag-summary { margin-top: 8px; padding: 8px 10px; background: #e0f2f1; border-radius: 6px; font-size: 0.83rem; color: #004d40; display: none; }
+        .tag-summary code { background: white; padding: 2px 6px; border-radius: 4px; font-size: 0.8rem; }
+    </style>
+</head>
+<body class="dasheng-theme">
+    <div class="sound-waves">
+        <div class="wave-bar"></div><div class="wave-bar"></div><div class="wave-bar"></div><div class="wave-bar"></div><div class="wave-bar"></div>
+        <div class="wave-bar"></div><div class="wave-bar"></div><div class="wave-bar"></div><div class="wave-bar"></div><div class="wave-bar"></div>
+        <div class="wave-bar"></div><div class="wave-bar"></div><div class="wave-bar"></div><div class="wave-bar"></div><div class="wave-bar"></div>
+        <div class="wave-bar"></div><div class="wave-bar"></div><div class="wave-bar"></div><div class="wave-bar"></div><div class="wave-bar"></div>
+    </div>
+    <div class="floating-notes">
+        <div class="note">♪</div><div class="note">♫</div><div class="note">♬</div><div class="note">♭</div>
+        <div class="note">♮</div><div class="note">♯</div><div class="note">𝎼</div><div class="note">𝄢</div>
+    </div>
+
+    <div class="app-container">
+        <div class="header-actions">
+            <div class="health-status">
+                <div class="health-dot online" id="healthDot"></div>
+                <span id="healthText">在线</span>
+            </div>
+        </div>
+        <div class="container">
+            <a href="../index.html" class="nav-back">← 返回模型列表</a>
+            <header>
+                <h1>🔔 Dasheng 音效生成</h1>
+                <p>文字描述 → 任意音频（提示音、音效、环境声、短音乐，16kHz）</p>
+            </header>
+            <div class="main-interface">
+                <div class="model-badge"><span>🔔</span><span>Dasheng</span></div>
+
+                <div class="info-box">
+                    💡 Dasheng 是<strong>音效生成</strong>模型：用一句话描述你想要的音频场景
+                    （比如"清脆的叮咚提示音，响两声之后安静"），AI 生成一段 10 秒的音频。<br>
+                    <span style="font-size:0.85rem;color:#00695c">⏱ 固定生成 10 秒场景 · 一条约 10-30 秒出结果（首次需加载模型约 1 分钟）</span>
+                </div>
+
+                <div id="statusMessage" class="status-message"></div>
+
+                <!-- 1. 描述 -->
+                <div class="desc-section">
+                    <label>① 你想听到什么声音？（用中文大白话描述即可）
+                        <span class="tip-pop"><span class="tip-icon">?</span>
+                            <span class="tip-text">描述越具体效果越好：是什么声音、什么材质/场景、什么感觉。例如"电梯到达时的清脆叮咚声"就比"叮咚"更好。也可以直接点下面的标签或示例卡片。</span>
+                        </span>
+                    </label>
+                    <textarea id="captionInput" class="desc-input" rows="2"
+                              placeholder="例如：清脆柔和的两声叮咚提示音，适合做手机通知"></textarea>
+                    <div class="upload-tip">💡 描述会自动翻译成英文标签交给 AI（<code>caption</code> 场景 + 可选的 <code>sfx</code>/<code>music</code>/<code>env</code> 维度），中文直接写就行</div>
+
+                    <div class="chip-group-label">常见类型（点选后自动补充描述）</div>
+                    <div class="chip-row">
+                        <span class="chip" onclick="applyPreset(this, 'ding')">🔔 提示音 / 叮咚</span>
+                        <span class="chip" onclick="applyPreset(this, 'door')">🚪 敲门声</span>
+                        <span class="chip" onclick="applyPreset(this, 'bell')">🔕 门铃 / 铃声</span>
+                        <span class="chip" onclick="applyPreset(this, 'bird')">🐦 鸟鸣 / 自然声</span>
+                        <span class="chip" onclick="applyPreset(this, 'rain')">🌧️ 雨声 / 环境声</span>
+                        <span class="chip" onclick="applyPreset(this, 'button')">👆 按键 / 点击音</span>
+                        <span class="chip" onclick="applyPreset(this, 'alarm')">⏰ 闹钟 / 警报</span>
+                        <span class="chip" onclick="applyPreset(this, 'bgm')">🎵 背景轻音乐</span>
+                    </div>
+
+                    <div class="tag-summary" id="tagSummary"></div>
+
+                    <div class="chip-group-label">💡 小贴士：AI 固定生成 10 秒的"音频场景"。想要"只响两声叮咚"？描述时说清楚"响两声之后是安静"，AI 就不会一直重复响铃</div>
+
+                    <div class="upload-tip" style="margin-top:14px">🎁 或者直接点一个示例，一键填好描述：</div>
+                    <div class="example-card" onclick="applyExample('notify')">
+                        <div class="ex-title">🔔 柔和通知提示音（点我试试）</div>
+                        <div class="ex-desc">"清脆柔和的两声叮咚提示音，响两声之后保持安静，适合手机消息通知"</div>
+                    </div>
+                    <div class="example-card" onclick="applyExample('door')">
+                        <div class="ex-title">🚪 三下敲门声</div>
+                        <div class="ex-desc">"有力的三下敲门声，敲完之后是安静的房间"</div>
+                    </div>
+                    <div class="example-card" onclick="applyExample('cafe')">
+                        <div class="ex-title">☕ 咖啡馆环境氛围</div>
+                        <div class="ex-desc">"安静的咖啡馆氛围，轻柔的背景爵士乐，杯子偶尔轻轻碰撞，人声隐约但不吵闹"</div>
+                    </div>
+                </div>
+
+                <!-- 2. 参数 -->
+                <div class="param-section">
+                    <div class="param-grid">
+                        <div class="param-item">
+                            <label for="stepsSelect">生成质量
+                                <span class="tip-pop"><span class="tip-icon">?</span>
+                                    <span class="tip-text">步数越多音质细节越好，但生成越慢。标准（25 步）适合大多数情况；追求速度可选快速，追求细节可选精细。</span>
+                                </span>
+                            </label>
+                            <select id="stepsSelect">
+                                <option value="15">快速（15 步）</option>
+                                <option value="25" selected>标准（25 步，推荐）</option>
+                                <option value="50">精细（50 步）</option>
+                            </select>
+                            <div class="mode-help" id="stepsHelp"></div>
+                        </div>
+                        <div class="param-item">
+                            <label for="seedInput">随机种子（可选）
+                                <span class="tip-pop"><span class="tip-icon">?</span>
+                                    <span class="tip-text">填了同一个数字，每次生成的声音完全一样（方便复现）；留空则每次都是新的。</span>
+                                </span>
+                            </label>
+                            <input type="number" id="seedInput" placeholder="留空 = 每次生成不同的声音" min="0">
+                        </div>
+                    </div>
+                </div>
+
+                <button class="btn-generate dasheng" id="generateBtn" onclick="addToQueue()">
+                    <span id="btnText">🔔 生成音频</span>
+                </button>
+
+                <div id="resultSection" class="result-section" style="display:none;">
+                    <div id="queueGenStatus" class="queue-gen-status"></div>
+                    <audio controls id="audioPlayer" style="width:100%; display:none;"></audio>
+                    <a id="downloadLink" href="#" download style="display:none;" class="btn-download">⬇ 下载音频</a>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let pollingTaskId = null;
+
+        // ---------- 面向非专业用户的辅助逻辑 ----------
+
+        // 常见类型预设：中文描述 → 英文标签 prompt
+        // 英文按官方"10 秒场景"风格撰写：频度修饰词控制事件密度，
+        // 短事件（叮咚/敲门）显式说明"之后安静"避免模型重复填充
+        const PRESETS = {
+            ding:   { zh: '清脆柔和的两声叮咚提示音，响两声之后保持安静，干净无杂音',
+                      en: 'A single notification alert: two clean soft chimes ring once at the very beginning, followed by complete silence and quiet room tone. No repeated ringing.',
+                      dim: 'sfx', enSfx: 'Exactly two gentle bell tones at the start, then still quietness.' },
+            door:   { zh: '有力的三下敲门声，敲完之后是安静的房间',
+                      en: 'Three firm knocks on a wooden door with even rhythm, followed by quiet stillness in an empty room.',
+                      dim: 'sfx', enSfx: 'Three firm knocks at the start, then silence.' },
+            bell:   { zh: '清亮的家用门铃声，叮咚两声之后安静',
+                      en: 'A bright residential doorbell ringing ding-dong once, followed by quiet hallway ambience.',
+                      dim: 'sfx', enSfx: 'A single ding-dong doorbell ring, then silence.' },
+            bird:   { zh: '清晨的鸟鸣声，几只小鸟在树枝上欢快鸣叫',
+                      en: 'Birds chirping cheerfully on tree branches in the early morning.',
+                      dim: 'env', enEnv: 'Fresh early morning outdoor ambience with gentle breeze.' },
+            rain:   { zh: '柔和的雨声打在窗户上，安静的夜晚',
+                      en: 'Gentle rain falling continuously on a window during a quiet night.',
+                      dim: 'env', enEnv: 'Quiet night room tone, soft wind outside.' },
+            button: { zh: '清脆的按键点击音，UI 界面操作反馈，点击之后安静',
+                      en: 'A single crisp UI click sound for interface feedback, followed by quiet room tone. No repeated clicks.',
+                      dim: 'sfx', enSfx: 'One clean button tap at the start, then silence.' },
+            alarm:  { zh: '急促的闹钟铃声，循环响铃',
+                      en: 'An urgent alarm clock ringing continuously in repeating bursts for the whole clip.',
+                      dim: 'sfx', enSfx: 'Repeating alarm bursts, constant and urgent.' },
+            bgm:    { zh: '轻柔舒缓的钢琴背景轻音乐',
+                      en: 'Soft gentle piano background music, light and relaxing, playing continuously.',
+                      dim: 'music', enMusic: 'Slow, soft piano melody, warm and soothing.' },
+        };
+
+        // 中文描述 → 结构化 prompt（描述性标签用英文）
+        function buildPrompt(zhText) {
+            const t = zhText.trim();
+            // 匹配预设：直接用打磨好的英文标签
+            for (const k in PRESETS) {
+                if (PRESETS[k].zh === t) {
+                    const p = PRESETS[k];
+                    let prompt = `<|caption|> ${p.en}`;
+                    if (p.enSfx) prompt += ` <|sfx|> ${p.enSfx}`;
+                    if (p.enMusic) prompt += ` <|music|> ${p.enMusic}`;
+                    if (p.enEnv) prompt += ` <|env|> ${p.enEnv}`;
+                    return prompt;
+                }
+            }
+            // 自定义描述：透传原文 + 按关键词选维度标签
+            let prompt = `<|caption|> ${t}`;
+            if (/音乐|轻音乐|钢琴|吉他|旋律|bgm/i.test(t)) {
+                prompt += ` <|music|> ${t}`;
+            } else if (/雨|风|环境|氛围|鸟|街道|咖啡|森林|海边|夜晚/i.test(t)) {
+                prompt += ` <|env|> ${t}`;
+            } else {
+                prompt += ` <|sfx|> ${t}`;
+            }
+            return prompt;
+        }
+
+        // 兼容旧调用（applyPreset 内直接用 PRESETS）
+        function translateCaption(zhText) {
+            for (const k in PRESETS) {
+                if (PRESETS[k].zh === zhText.trim()) return PRESETS[k].en;
+            }
+            return zhText.trim();
+        }
+
+        function applyPreset(chip, key) {
+            document.querySelectorAll('.chip').forEach(c => c.classList.remove('active'));
+            chip.classList.add('active');
+            const p = PRESETS[key];
+            document.getElementById('captionInput').value = p.zh;
+            showTagSummary(buildPrompt(p.zh));
+        }
+
+        function applyExample(key) {
+            const map = {
+                notify: PRESETS.ding,
+                door: PRESETS.door,
+                cafe: { zh: '安静的咖啡馆氛围，轻柔的背景爵士乐，杯子偶尔轻轻碰撞，人声隐约但不吵闹',
+                        en: 'A quiet and relaxing atmosphere inside a cozy cafe.',
+                        dim: 'music', enMusic: 'Soft, relaxing acoustic jazz playing in the background.',
+                        enSfx: 'Occasional clinking of coffee cups and spoons.',
+                        enEnv: 'Low murmurs of distant conversations, warm room ambiance.' },
+            };
+            const ex = map[key];
+            document.getElementById('captionInput').value = ex.zh;
+            // 示例直接用结构化字段拼 prompt（咖啡示例与预设 zh 不同，需单独拼）
+            if (ex.enSfx || ex.enMusic || ex.enEnv) {
+                let prompt = `<|caption|> ${ex.en}`;
+                if (ex.enSfx) prompt += ` <|sfx|> ${ex.enSfx}`;
+                if (ex.enMusic) prompt += ` <|music|> ${ex.enMusic}`;
+                if (ex.enEnv) prompt += ` <|env|> ${ex.enEnv}`;
+                showTagSummary(prompt);
+            } else {
+                showTagSummary(buildPrompt(ex.zh));
+            }
+            VersTTS.showStatus('已填入示例，可以直接点「🔔 生成音频」，也可以改成自己的描述', false);
+        }
+
+        function showTagSummary(prompt) {
+            const el = document.getElementById('tagSummary');
+            el.style.display = 'block';
+            el.innerHTML = `📤 将发送给 AI 的英文标签：<code>${prompt.replace(/</g, '&lt;')}</code>`;
+        }
+
+        // 步数说明
+        const STEPS_HELP = {
+            '15': '⚡ 快速出结果，音质略粗，适合预览效果',
+            '25': '🎼 音质与速度均衡，日常使用推荐',
+            '50': '💎 细节最丰富，适合最终成品，速度约慢一倍',
+        };
+        function updateStepsHelp() {
+            document.getElementById('stepsHelp').textContent = STEPS_HELP[document.getElementById('stepsSelect').value] || '';
+        }
+        document.getElementById('stepsSelect').addEventListener('change', updateStepsHelp);
+        updateStepsHelp();
+
+        // ---------- 任务提交与轮询 ----------
+
+        function collectParams() {
+            const caption = document.getElementById('captionInput').value.trim();
+            if (!caption) { VersTTS.showStatus('请描述你想要的声音', true); return null; }
+            return {
+                model: 'dasheng',
+                mode: 'default',
+                text: buildPrompt(caption),                     // 结构化 prompt 走任务 text 字段
+                num_steps: document.getElementById('stepsSelect').value,
+                seed: document.getElementById('seedInput').value || '',
+            };
+        }
+
+        async function addToQueue() {
+            const params = collectParams();
+            if (!params) return;
+            try {
+                const formData = new FormData();
+                Object.entries(params).forEach(([k, v]) => formData.append(k, v));
+                const response = await VersTTS.apiFetch(`${VersTTS.API_BASE}/tasks/submit`, {
+                    method: 'POST', body: formData
+                });
+                const data = await response.json();
+                if (data.success) {
+                    const queueMsg = data.queue_position !== null ? ` (队列位置: ${data.queue_position + 1})` : '';
+                    VersTTS.showStatus(`已加入生成队列${queueMsg}，完成后将自动播放...`);
+                    startPollingTask(data.task_id);
+                } else {
+                    throw new Error(data.message || '提交失败');
+                }
+            } catch (error) {
+                VersTTS.showStatus('提交任务失败: ' + error.message, true);
+            }
+        }
+
+        function startPollingTask(taskId) {
+            stopPollingTask();
+            pollingTaskId = taskId;
+            const resultSection = document.getElementById('resultSection');
+            const audioPlayer = document.getElementById('audioPlayer');
+            const downloadLink = document.getElementById('downloadLink');
+            if (audioPlayer) audioPlayer.style.display = 'none';
+            if (downloadLink) downloadLink.style.display = 'none';
+            resultSection.style.display = 'block';
+            const statusEl = document.getElementById('queueGenStatus');
+            statusEl.style.display = 'block';
+            statusEl.style.background = '#e0f2f1';
+            statusEl.style.color = '#00695c';
+            statusEl.innerHTML = '⏳ 任务已提交到队列，正在等待执行...';
+            resultSection.scrollIntoView({ behavior: 'smooth' });
+
+            VersTTS.subscribeTask(taskId, {
+                onCompleted: (data) => { displayTaskResult(data); },
+                onFailed: (data) => {
+                    statusEl.innerHTML = '❌ 生成失败: ' + (data.error_message || '未知错误');
+                    statusEl.style.background = '#ffebee';
+                    statusEl.style.color = '#c62828';
+                    VersTTS.showStatus('生成失败: ' + (data.error_message || ''), true);
+                },
+                onProcessing: (data) => {
+                    statusEl.innerHTML = '🔔 正在生成音频，请稍候（约 10-30 秒，首次需加载模型）...';
+                    statusEl.style.background = '#fff3e0';
+                    statusEl.style.color = '#e65100';
+                },
+                onQueued: (data) => {
+                    statusEl.innerHTML = '⏳ 排队中，请稍候...';
+                    statusEl.style.background = '#e0f2f1';
+                    statusEl.style.color = '#00695c';
+                },
+                onError: (msg) => {
+                    statusEl.innerHTML = `⚠️ 获取任务状态失败：${msg}<br>可前往 <a href="tasks.html">任务列表</a> 查看`;
+                    statusEl.style.background = '#ffebee';
+                    statusEl.style.color = '#c62828';
+                }
+            });
+        }
+
+        function stopPollingTask() {
+            if (pollingTaskId) { VersTTS.unsubscribeTask(pollingTaskId); }
+            pollingTaskId = null;
+        }
+
+        function displayTaskResult(taskData) {
+            VersTTS.displayTaskResult(taskData, { prefix: 'dasheng' });
+            const statusEl = document.getElementById('queueGenStatus');
+            statusEl.style.display = 'none';
+        }
+
+        // 初始化（先检查登录状态）
+        if (VersTTS.checkAuth()) {
+            VersTTS.checkHealth();
+        }
+    </script>
+</body>
+</html>

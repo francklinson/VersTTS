@@ -18,8 +18,9 @@ openssl req -x509 -newkey rsa:2048 \
     -days 365 \
     -nodes \
     -subj "/C=CN/ST=State/L=City/O=VersTTS/CN=localhost" \
-    -addext "subjectAltName=DNS:localhost,IP:127.0.0.1" 2>/dev/null
-
+    -addext "subjectAltName=DNS:localhost,IP:127.0.0.1"
+# 评审 2567602 建议：不再丢弃 openssl stderr——失败原因（低版本不支持 -addext、
+# 目录无写权限、openssl 未装）需要可诊断
 if [ $? -eq 0 ]; then
     echo ""
     echo "========================================"

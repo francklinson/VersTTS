@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>OmniVoice - VersTTS</title>
     <link rel="icon" type="image/svg+xml" href="../assets/logo.svg">
-    <link rel="stylesheet" href="../assets/css/common.css?v=7">
+    <link rel="stylesheet" href="../assets/css/common.css?v=9">
     <style>
         .omnivoice-theme { --primary-color: #ff6b6b; }
         .btn-generate.omnivoice { background: linear-gradient(135deg, #ff6b6b 0%, #ee5a5a 100%); }
@@ -275,12 +275,10 @@
         </div>
     </div>
 
-    <script src="../assets/js/common.js?v=8"></script>
-    <script src="../assets/js/polling.js"></script>
+    <script src="../assets/js/common.js?v=12"></script>
+    <script src="../assets/js/polling.js?v=11"></script>
     <script>
-        document.addEventListener('visibilitychange', () => {
-            if (document.hidden) { stopPollingTask(); } else if (pollingTaskId) { startPollingTask(pollingTaskId); }
-        });
+        // 不在 visibilitychange 里停轮询（切标签页会丢 SSE+轮询且无法恢复，详见 common.js 说明）
         window.addEventListener('beforeunload', stopPollingTask);
 
         let currentMode = 'auto_voice';
@@ -292,7 +290,7 @@
         // 加载说话人列表
         async function loadSpeakers() {
             try {
-                const response = await fetch(`${VersTTS.API_BASE}/speakers`);
+                const response = await VersTTS.apiFetch(`${VersTTS.API_BASE}/speakers`);
                 if (response.ok) {
                     const data = await response.json();
                     if (data.success) {
@@ -522,15 +520,6 @@
             const btnText = document.getElementById('batchBtnText');
             VersTTS.setButtonLoading(btn, btnText, true);
 
-            // 显示进度条
-            const progressBar = document.getElementById('progressBar');
-            const progressBarFill = document.getElementById('progressBarFill');
-            const progressText = document.getElementById('progressText');
-            progressBar.classList.add('active');
-            progressText.classList.add('active');
-            progressText.textContent = `正在生成 ${count} 个音频，请稍候...`;
-            progressBarFill.style.width = '30%';
-
             try {
                 const formData = new FormData();
                 formData.append('text', text);
@@ -545,7 +534,7 @@
                     formData.append('speaker_id', selectedSpeakerId);
                 }
 
-                const response = await fetch(`${VersTTS.API_BASE}/tts/batch/generate`, {
+                const response = await VersTTS.apiFetch(`${VersTTS.API_BASE}/tts/batch/generate`, {
                     method: 'POST',
                     body: formData
                 });
@@ -553,20 +542,12 @@
                 const data = await response.json();
 
                 if (data.success) {
-                    progressBarFill.style.width = '100%';
-                    progressText.textContent = `已提交 ${data.count} 个任务到队列`;
-                    setTimeout(() => {
-                        progressBar.classList.remove('active');
-                        progressText.classList.remove('active');
-                    }, 5000);
-                    VersTTS.showStatus(`已提交 ${data.count} 个生成任务到队列，请前往任务列表查看进度`);
+                    VersTTS.showStatus(`已提交批量生成任务到队列（数量: ${data.count}），请前往任务列表查看进度`);
                 } else {
                     throw new Error(data.message || '批量生成失败');
                 }
             } catch (error) {
                 VersTTS.showStatus('批量生成失败: ' + error.message, true);
-                progressBar.classList.remove('active');
-                progressText.classList.remove('active');
             } finally {
                 VersTTS.setButtonLoading(btn, btnText, false);
             }
@@ -628,7 +609,7 @@
                 filesArray.forEach(file => formData.append('files', file));
                 formData.append('zip_name', `omnivoice_batch_${Date.now()}.zip`);
 
-                const response = await fetch(`${VersTTS.API_BASE}/tts/batch/download-zip`, {
+                const response = await VersTTS.apiFetch(`${VersTTS.API_BASE}/tts/batch/download-zip`, {
                     method: 'POST',
                     body: formData
                 });
@@ -742,7 +723,7 @@
                 if (mode === 'voice_design' && voiceDesign) formData.append('voice_design_prompt', voiceDesign);
                 if (speed) formData.append('speed', speed);
 
-                const response = await fetch(`${VersTTS.API_BASE}/tasks/submit`, {
+                const response = await VersTTS.apiFetch(`${VersTTS.API_BASE}/tasks/submit`, {
                     method: 'POST',
                     body: formData
                 });
@@ -766,8 +747,6 @@
         function startPollingTask(taskId) {
             stopPollingTask();
             pollingTaskId = taskId;
-            let retryCount = 0;
-            const maxRetries = 180;
 
             const resultSection = document.getElementById('resultSection');
             const audioPlayer = document.getElementById('audioPlayer');
@@ -786,47 +765,39 @@
             statusEl.innerHTML = '⏳ 任务已提交到队列，正在等待执行...';
             resultSection.scrollIntoView({ behavior: 'smooth' });
 
-            pollingInterval = setInterval(async () => {
-                if (retryCount >= maxRetries) {
-                    stopPollingTask();
-                    if (statusEl) {
-                        statusEl.innerHTML = '⏱️ 任务超时，请到<a href="tasks.html">任务队列</a>页面查看结果';
-                        statusEl.style.background = '#fff3e0';
-                        statusEl.style.color = '#e65100';
+            VersTTS.subscribeTask(taskId, {
+                onCompleted: (data) => { displayTaskResult(data); },
+                onFailed: (data) => {
+                    const el = document.getElementById('queueGenStatus');
+                    if (el) {
+                        el.innerHTML = '❌ 生成失败: ' + (data.error_message || '未知错误');
+                        el.style.background = '#ffebee';
+                        el.style.color = '#c62828';
                     }
-                    return;
-                }
-                try {
-                    const response = await fetch(`${VersTTS.API_BASE}/tasks/${taskId}/status`);
-                    const data = await response.json();
-                    if (!data.success) { retryCount++; return; }
-
-                    if (data.status === 'completed') {
-                        stopPollingTask();
-                        displayTaskResult(data);
-                    } else if (data.status === 'failed') {
-                        stopPollingTask();
-                        if (statusEl) {
-                            statusEl.innerHTML = '❌ 生成失败: ' + (data.error_message || '未知错误');
-                            statusEl.style.background = '#ffebee';
-                            statusEl.style.color = '#c62828';
-                        }
-                        VersTTS.showStatus('生成失败: ' + (data.error_message || ''), true);
-                    } else if (data.status === 'processing') {
-                        if (statusEl) statusEl.innerHTML = '🔧 正在生成音频，请稍候...';
-                        retryCount++;
-                    } else {
-                        retryCount++;
+                    VersTTS.showStatus('生成失败: ' + (data.error_message || ''), true);
+                },
+                onProcessing: (data) => {
+                    const el = document.getElementById('queueGenStatus');
+                    if (el) el.innerHTML = '🔧 正在生成音频，请稍候...';
+                },
+                onQueued: (data) => {
+                    const el = document.getElementById('queueGenStatus');
+                    if (el) el.innerHTML = '⏳ 任务已提交到队列，正在等待执行...';
+                },
+                onError: (msg) => {
+                    const el = document.getElementById('queueGenStatus');
+                    if (el) {
+                        el.innerHTML = `⚠️ 获取任务状态失败：${msg}`;
+                        el.style.background = '#ffebee';
+                        el.style.color = '#c62828';
                     }
-                } catch (error) {
-                    console.error('轮询任务状态失败:', error);
-                    retryCount++;
                 }
-            }, 5000);
+            });
         }
 
         // 停止轮询
         function stopPollingTask() {
+            if (pollingTaskId) { VersTTS.unsubscribeTask(pollingTaskId); }
             if (pollingInterval) {
                 clearInterval(pollingInterval);
                 pollingInterval = null;
@@ -836,37 +807,30 @@
 
         // 显示任务结果
         function displayTaskResult(taskData) {
-            if (taskData.audio_url) {
-                const resultSection = document.getElementById('resultSection');
-                const audioPlayer = document.getElementById('audioPlayer');
-                const downloadLink = document.getElementById('downloadLink');
-                const statusEl = document.getElementById('queueGenStatus');
-
-                const audioUrl = taskData.audio_url.startsWith('http')
-                    ? taskData.audio_url
-                    : `${VersTTS.API_BASE}${taskData.audio_url}`;
-
-                if (audioPlayer) {
-                    audioPlayer.src = audioUrl;
-                    audioPlayer.style.display = 'block';
+            VersTTS.displayTaskResult(taskData, {
+                prefix: 'omnivoice',
+                onBatch: (data) => {
+                    // 先取 url/audio_url 兜底，避免某条记录缺 url 字段时 startsWith 抛 TypeError
+                    batchResults = (data.batch_results || []).map(r => {
+                        const raw = r.url || r.audio_url || '';
+                        return {
+                            url: raw.startsWith('http') ? raw : `${VersTTS.API_BASE}${raw}`,
+                            filename: r.filename
+                        };
+                    }).filter(r => r.url);
+                    selectedFiles.clear();
+                    const section = document.getElementById('batchResultSection');
+                    if (section) section.style.display = 'block';
+                    renderBatchResults();
+                    VersTTS.showStatus(`批量生成完成！共 ${batchResults.length} 个音频`);
                 }
-                if (downloadLink) {
-                    downloadLink.href = audioUrl;
-                    downloadLink.download = audioUrl.split('/').pop() || `omnivoice_${taskData.task_id}.wav`;
-                    downloadLink.style.display = 'inline-flex';
-                }
-                if (statusEl) {
-                    statusEl.innerHTML = '✅ 生成完成！';
-                    statusEl.style.background = '#e8f5e9';
-                    statusEl.style.color = '#2e7d32';
-                }
-
-                resultSection.style.display = 'block';
-                VersTTS.showStatus('音频生成完成！');
-            }
+            });
         }
 
-        loadSpeakers();
+        // 初始化（先检查登录状态）
+        if (VersTTS.checkAuth()) {
+            loadSpeakers();
+        }
     </script>
 </body>
 </html>

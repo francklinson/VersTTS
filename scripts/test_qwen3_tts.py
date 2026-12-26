@@ -50,16 +50,17 @@ def main():
         print("模型加载完成！")
     except Exception as e:
         print(f"模型加载失败: {e}")
-        if cuda_available:
-            print("尝试回退到CPU模式...")
-            device = "cpu"
-            tts = Qwen3TTSModel.from_pretrained(
-                model_path,
-                device_map=device,
-                dtype=torch.float32,
-                attn_implementation="eager",
-            )
-            print("模型加载完成（CPU模式）")
+        # 评审 2567603 高危：原实现仅在 cuda_available 时回退 CPU——
+        # CUDA 不可用且初始 CPU 加载失败时 tts 未绑定，后续 UnboundLocalError
+        print("尝试回退到CPU模式（eager）...")
+        device = "cpu"
+        tts = Qwen3TTSModel.from_pretrained(
+            model_path,
+            device_map=device,
+            dtype=torch.float32,
+            attn_implementation="eager",
+        )
+        print("模型加载完成（CPU模式）")
 
     # 测试文本
     test_texts = [

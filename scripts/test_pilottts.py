@@ -197,7 +197,7 @@ def test_pilottts_service_health():
             return False
     except Exception as e:
         print(f"  ⚠️  未运行: {e}")
-        print(f"  提示: nohup python pilottts_service.py > logs/pilottts_service.log 2>&1 &")
+        print(f"  提示: nohup python services/pilottts_service.py > logs/pilottts_service.log 2>&1 &")
         return False
 
 

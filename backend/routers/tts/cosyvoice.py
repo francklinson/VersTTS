@@ -4,6 +4,7 @@ CosyVoice 路由
 通过独立服务调用 CosyVoice（需要 transformers 4.51.3）
 """
 
+import asyncio
 import os
 import time
 import tempfile
@@ -44,6 +45,7 @@ async def tts_cosyvoice(
         instruct_text: Optional[str] = Form(None),
         prompt_wav: Optional[UploadFile] = File(None),
         clone_speaker_id: Optional[str] = Form(None),
+        speed: float = Form(1.0),
         output_format: str = Form("url")
 ):
     """CosyVoice语音合成 - 通过独立服务"""
@@ -71,11 +73,11 @@ async def tts_cosyvoice(
 
         # 检查独立服务状态
         system_logger.info(f"【CosyVoice】检查独立服务状态...")
-        if not _check_cosyvoice_service():
+        if not await asyncio.to_thread(_check_cosyvoice_service):
             system_logger.error(f"【CosyVoice】独立服务未运行")
             raise HTTPException(
                 status_code=503,
-                detail="CosyVoice 独立服务未运行。请执行: nohup python cosyvoice_service.py > logs/cosyvoice_service.log 2>&1 &"
+                detail="CosyVoice 独立服务未运行。请执行: nohup python services/cosyvoice_service.py > logs/cosyvoice_service.log 2>&1 &"
             )
         system_logger.info(f"【CosyVoice】独立服务运行正常")
         
@@ -137,9 +139,47 @@ async def tts_cosyvoice(
                 "mode": "zero_shot",
                 "prompt_text": prompt_text or "",
                 "prompt_wav_path": ref_path,
-                "output_format": output_format
+                "output_format": output_format,
+                "speed": speed
             }
             system_logger.info(f"【CosyVoice】Zero-shot请求数据: text={text[:50]}..., prompt_wav_path={ref_path}")
+
+        elif mode == "cross_lingual":
+            # 跨语言克隆：仅需参考音频，不传 prompt_text（原生 inference_cross_lingual）。
+            # 与批量路由 batch.py 的 cross_lingual 分支对齐，使单条/批量能力一致。
+            # 注：zero_shot 模式在无 prompt_text 时服务端也会自动回退到 cross_lingual，
+            # 此处提供显式 mode 便于前端区分语义。
+            system_logger.info(f"【CosyVoice】进入Cross-lingual模式处理...")
+            if clone_speaker_id:
+                db = load_speakers_db()
+                speaker = None
+                for s in db.get("speakers", []):
+                    if s["id"] == clone_speaker_id:
+                        speaker = s
+                        break
+                if not speaker:
+                    raise HTTPException(status_code=404, detail=f"说话人不存在: {clone_speaker_id}")
+                audio_path = speaker.get("audio_path")
+                if not audio_path or not os.path.exists(audio_path):
+                    raise HTTPException(status_code=404, detail=f"说话人音频文件不存在")
+                ref_path = audio_path
+            elif prompt_wav:
+                file_content = await prompt_wav.read()
+                with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp_file:
+                    tmp_file.write(file_content)
+                    ref_path = tmp_file.name
+            else:
+                raise HTTPException(status_code=400, detail="cross_lingual模式需要提供clone_speaker_id或上传参考音频")
+
+            data = {
+                "text": text,
+                "mode": "zero_shot",  # 服务端 zero_shot 在无 prompt_text 时自动走 inference_cross_lingual
+                "prompt_text": "",    # 显式置空，触发跨语言路径
+                "prompt_wav_path": ref_path,
+                "output_format": output_format,
+                "speed": speed
+            }
+            system_logger.info(f"【CosyVoice】Cross-lingual请求数据: text={text[:50]}..., prompt_wav_path={ref_path}")
 
         elif mode == "instruct":
             system_logger.info(f"【CosyVoice】进入Instruct模式处理...")
@@ -189,7 +229,8 @@ async def tts_cosyvoice(
                 "mode": "instruct",
                 "instruct_text": instruct_text,
                 "prompt_wav_path": ref_path,
-                "output_format": output_format
+                "output_format": output_format,
+                "speed": speed
             }
             system_logger.info(f"【CosyVoice】Instruct请求数据: text={text[:50]}..., instruct={instruct_text}, prompt_wav_path={ref_path}")
 
@@ -200,7 +241,7 @@ async def tts_cosyvoice(
         # 调用独立服务
         system_logger.info(f"【CosyVoice】调用独立服务: {COSYVOICE_SERVICE_URL}")
         service_start = time.time()
-        response = requests.post(COSYVOICE_SERVICE_URL, data=data, timeout=120)
+        response = await asyncio.to_thread(requests.post, COSYVOICE_SERVICE_URL, data=data, timeout=120)
         service_duration = time.time() - service_start
         system_logger.info(f"【CosyVoice】独立服务响应 | 状态码: {response.status_code} | 耗时: {service_duration:.3f}s")
 

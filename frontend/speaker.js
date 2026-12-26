@@ -9,7 +9,7 @@
         async function loadRecordingScripts() {
             const length = document.getElementById('scriptLength').value;
             try {
-                const response = await fetch(`${API_BASE}/recording_scripts?length=${length}`);
+                const response = await VersTTS.apiFetch(`${VersTTS.API_BASE}/recording_scripts?length=${length}`);
                 if (response.ok) {
                     const data = await response.json();
                     if (data.success) {
@@ -208,7 +208,7 @@
             }
 
             try {
-                const response = await fetch(`${API_BASE}/speakers/check-name`, {
+                const response = await VersTTS.apiFetch(`${VersTTS.API_BASE}/speakers/check-name`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
                     body: `name=${encodeURIComponent(name)}`
@@ -759,7 +759,7 @@
 
                 updateProgress(40, '正在处理音频...');
 
-                const uploadResponse = await fetch(`${API_BASE}/speakers/upload`, {
+                const uploadResponse = await VersTTS.apiFetch(`${VersTTS.API_BASE}/speakers/upload`, {
                     method: 'POST',
                     body: formData
                 });
@@ -781,7 +781,7 @@
                     saveFormData.append('reference_text', referenceText);
                 }
 
-                const saveResponse = await fetch(`${API_BASE}/speakers/save`, {
+                const saveResponse = await VersTTS.apiFetch(`${VersTTS.API_BASE}/speakers/save`, {
                     method: 'POST',
                     body: saveFormData
                 });
@@ -843,11 +843,11 @@
         async function loadSpeakersList() {
             try {
                 console.log('[DEBUG] 开始加载说话人列表...');
-                console.log('[DEBUG] API_BASE:', API_BASE);
-                const url = `${API_BASE}/speakers`;
+                console.log('[DEBUG] API_BASE:', VersTTS.API_BASE);
+                const url = `${VersTTS.API_BASE}/speakers`;
                 console.log('[DEBUG] 请求URL:', url);
 
-                const response = await fetch(url);
+                const response = await VersTTS.apiFetch(url);
                 console.log('[DEBUG] 响应状态:', response.status, response.statusText);
 
                 const data = await response.json();
@@ -1009,7 +1009,7 @@
             closeDeleteConfirm();
 
             try {
-                const response = await fetch(`${API_BASE}/speakers/${speakerId}`, {
+                const response = await VersTTS.apiFetch(`${VersTTS.API_BASE}/speakers/${speakerId}`, {
                     method: 'DELETE'
                 });
 
@@ -1053,7 +1053,7 @@
             try {
                 const formData = new FormData();
                 formData.append('reference_text', refText);
-                const response = await fetch(`${VersTTS.API_BASE}/speakers/${speakerId}`, {
+                const response = await VersTTS.apiFetch(`${VersTTS.API_BASE}/speakers/${speakerId}`, {
                     method: 'PATCH',
                     body: formData,
                 });

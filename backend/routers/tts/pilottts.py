@@ -6,6 +6,7 @@ PilotTTS 路由
 支持: 声音克隆 / 情感合成 / 方言合成 / 副语言合成
 """
 
+import asyncio
 import os
 import time
 import tempfile
@@ -98,11 +99,11 @@ async def tts_pilottts(
 
         # 检查独立服务状态
         system_logger.info(f"【PilotTTS】检查独立服务状态...")
-        if not _check_pilottts_service():
+        if not await asyncio.to_thread(_check_pilottts_service):
             system_logger.error(f"【PilotTTS】独立服务未运行")
             raise HTTPException(
                 status_code=503,
-                detail="PilotTTS 独立服务未运行。请执行: nohup python pilottts_service.py > logs/pilottts_service.log 2>&1 &"
+                detail="PilotTTS 独立服务未运行。请执行: nohup python services/pilottts_service.py > logs/pilottts_service.log 2>&1 &"
             )
         system_logger.info(f"【PilotTTS】独立服务运行正常")
 
@@ -150,7 +151,7 @@ async def tts_pilottts(
 
         system_logger.info(f"【PilotTTS】调用独立服务: {PILOTTS_SERVICE_URL}")
         service_start = time.time()
-        response = requests.post(PILOTTS_SERVICE_URL, data=data, timeout=300)
+        response = await asyncio.to_thread(requests.post, PILOTTS_SERVICE_URL, data=data, timeout=300)
         service_duration = time.time() - service_start
         system_logger.info(f"【PilotTTS】独立服务响应 | 状态码: {response.status_code} | 耗时: {service_duration:.3f}s")
 

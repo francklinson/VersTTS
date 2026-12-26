@@ -58,9 +58,9 @@ def preprocess_text_for_chattts(text: str) -> str:
         'ｚ': 'z',
     }
 
-    # 转换全角到半角
-    for fw, hw in fullwidth_to_halfwidth.items():
-        text = text.replace(fw, hw)
+    # 转换全角到半角（评审 2567602 #62：原逐条 str.replace 是 O(len×条目数)，
+    # 每条都全串扫描；translate 单趟建表查表，O(len)）
+    text = text.translate(str.maketrans(fullwidth_to_halfwidth))
 
     # 移除其他可能不支持的字符（保留中英文、数字、常用标点）
     # 注意：不再保留方括号 []，因为控制标签已经被移除

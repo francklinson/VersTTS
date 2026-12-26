@@ -1,0 +1,409 @@
+/* ============================================================
+   VersTTS 全局设计系统 —— 深空科技风（Deep Space Tech）
+   双主题：暗色（默认）+ 亮色，html[data-theme] 切换
+   深色底 + 霓虹渐变 + 玻璃拟态 + 细网格纹理
+   ============================================================ */
+
+:root,
+[data-theme='dark'] {
+  /* 背景层次 */
+  --bg-0: #06080f;          /* 最深底色 */
+  --bg-1: #0a0e1a;          /* 页面底 */
+  --bg-2: #0f1524;          /* 卡片底 */
+  --bg-3: #161d30;          /* 输入控件底 */
+  --bg-4: #1d2740;          /* hover/悬浮 */
+
+  /* 霓虹主色 */
+  --neon-1: #6366f1;        /* 靛蓝 */
+  --neon-2: #a855f7;        /* 紫罗兰 */
+  --neon-3: #22d3ee;        /* 青色 */
+  --neon-4: #f472b6;        /* 粉 */
+
+  --accent-gradient: linear-gradient(135deg, #6366f1 0%, #a855f7 50%, #22d3ee 100%);
+  --accent-gradient-warm: linear-gradient(135deg, #f472b6 0%, #a855f7 100%);
+
+  /* 文字 */
+  --text-1: #edf0fa;        /* 主文字 */
+  --text-2: #9aa3c0;        /* 次文字 */
+  --text-3: #5a6480;        /* 弱文字 */
+
+  /* 状态色 */
+  --ok: #34d399;
+  --warn: #fbbf24;
+  --err: #f87171;
+  --info: #22d3ee;
+
+  /* 边框与玻璃 */
+  --border-dim: rgba(255, 255, 255, 0.07);
+  --border-mid: rgba(255, 255, 255, 0.13);
+  --glass: rgba(16, 22, 40, 0.72);
+  --glass-blur: 16px;
+
+  /* 半透明叠加（hover/填充底）：暗色用白色通道 */
+  --overlay-rgb: 255, 255, 255;
+  /* 高亮靛蓝文字：暗色浅靛、亮色深靛 */
+  --indigo-text: #a5b4fc;
+  /* 玻璃卡片顶部高光线颜色通道 */
+  --sheen-rgb: 139, 160, 255;
+
+  /* 顶栏与 Toast 玻璃底 */
+  --topbar-bg: rgba(8, 11, 20, 0.82);
+  --toast-bg: rgba(16, 30, 44, 0.92);
+  --toast-err-bg: rgba(44, 16, 20, 0.92);
+  /* 模态遮罩 */
+  --modal-overlay: rgba(4, 6, 12, 0.72);
+
+  /* 阴影（带霓虹光晕） */
+  --shadow-card: 0 8px 32px rgba(0, 0, 0, 0.45);
+  --glow-neon: 0 0 24px rgba(99, 102, 241, 0.35);
+
+  --radius-card: 16px;
+  --radius-ctl: 10px;
+}
+
+/* ============ 亮色主题：云雾科技风 ============ */
+[data-theme='light'] {
+  --bg-0: #e8ebf4;
+  --bg-1: #f7f8fc;
+  --bg-2: #ffffff;
+  --bg-3: #eef0f7;
+  --bg-4: #e2e6f2;
+
+  --neon-1: #4f46e5;
+  --neon-2: #9333ea;
+  --neon-3: #0891b2;
+  --neon-4: #db2777;
+
+  --accent-gradient: linear-gradient(135deg, #4f46e5 0%, #9333ea 50%, #0891b2 100%);
+  --accent-gradient-warm: linear-gradient(135deg, #db2777 0%, #9333ea 100%);
+
+  --text-1: #1a2033;
+  --text-2: #4b5568;
+  --text-3: #8a93a8;
+
+  --ok: #059669;
+  --warn: #b45309;
+  --err: #dc2626;
+  --info: #0891b2;
+
+  --border-dim: rgba(26, 32, 51, 0.09);
+  --border-mid: rgba(26, 32, 51, 0.16);
+  /* 亮色玻璃接近不透明：半透明+backdrop-blur 在浅底上会产生整体发灰的"蒙雾"感 */
+  --glass: rgba(255, 255, 255, 0.96);
+  --glass-blur: 2px;
+
+  /* 亮色叠加改走深色通道，保留 hover 层次 */
+  --overlay-rgb: 26, 32, 51;
+  --indigo-text: #4338ca;
+  --sheen-rgb: 99, 102, 241;
+
+  --topbar-bg: rgba(255, 255, 255, 0.95);
+  --toast-bg: rgba(236, 253, 245, 0.97);
+  --toast-err-bg: rgba(254, 242, 242, 0.97);
+  --modal-overlay: rgba(26, 32, 51, 0.4);
+
+  --shadow-card: 0 8px 32px rgba(26, 32, 51, 0.12);
+  --glow-neon: 0 0 24px rgba(79, 70, 229, 0.25);
+}
+
+/* 亮色主题下背景粒子/光球整体减弱，避免透过玻璃卡片产生噪点模糊感 */
+html[data-theme='light'] body {
+  background-image:
+    linear-gradient(rgba(var(--overlay-rgb), 0.025) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(var(--overlay-rgb), 0.025) 1px, transparent 1px);
+}
+
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+html {
+  color-scheme: dark;
+}
+html[data-theme='light'] {
+  color-scheme: light;
+}
+html {
+  /* 内容高度变化（切换筛选、加载列表）时浏览器滚动条出现/消失会引起整页左右抖动，
+     预留滚动条槽位保持布局稳定 */
+  scrollbar-gutter: stable;
+  overflow-y: scroll;
+}
+
+body {
+  font-family:
+    -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial,
+    'PingFang SC', 'Microsoft YaHei', sans-serif;
+  background: var(--bg-1);
+  min-height: 100vh;
+  color: var(--text-1);
+  /* 动态光晕与粒子由 AmbientBackground 组件渲染，此处保留静态细网格托底 */
+  background-image:
+    linear-gradient(rgba(var(--overlay-rgb), 0.03) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(var(--overlay-rgb), 0.03) 1px, transparent 1px);
+  background-size: 44px 44px, 44px 44px;
+  background-attachment: fixed;
+}
+
+#app {
+  min-height: 100vh;
+}
+
+::selection {
+  background: rgba(99, 102, 241, 0.45);
+  color: #fff;
+}
+
+/* 全局滚动条 */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(var(--overlay-rgb), 0.16);
+  border-radius: 6px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(var(--overlay-rgb), 0.28);
+  background-clip: padding-box;
+  border: 2px solid transparent;
+}
+
+/* ============ 通用工具类（跨视图复用） ============ */
+
+/* 玻璃卡片 */
+.glass-card {
+  background: var(--glass);
+  backdrop-filter: blur(var(--glass-blur));
+  -webkit-backdrop-filter: blur(var(--glass-blur));
+  border: 1px solid var(--border-dim);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
+  position: relative;
+}
+
+/* 玻璃卡片顶部微光描边（1px 高光线，低调提升科技感） */
+.glass-card::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 8%;
+  right: 8%;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(139, 160, 255, 0.28), transparent);
+  pointer-events: none;
+  border-radius: 1px;
+}
+
+/* 渐变文字 */
+.gradient-text {
+  background: var(--accent-gradient);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+/* 霓虹按钮 */
+.btn-neon {
+  position: relative;
+  padding: 12px 24px;
+  border: none;
+  border-radius: var(--radius-ctl);
+  background: var(--accent-gradient);
+  background-size: 200% 200%;
+  color: #fff;
+  font-size: 0.98rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  transition: all 0.25s ease;
+  box-shadow: 0 4px 18px rgba(99, 102, 241, 0.35);
+}
+.btn-neon:hover:not(:disabled) {
+  transform: translateY(-1px);
+  background-position: 100% 0;
+  box-shadow: 0 6px 26px rgba(168, 85, 247, 0.5);
+}
+.btn-neon:active:not(:disabled) {
+  transform: translateY(0);
+}
+.btn-neon:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+
+/* 幽灵按钮 */
+.btn-ghost {
+  padding: 10px 20px;
+  border: 1px solid var(--border-mid);
+  border-radius: var(--radius-ctl);
+  background: rgba(var(--overlay-rgb), 0.05);
+  color: var(--text-1);
+  font-size: 0.92rem;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+.btn-ghost:hover:not(:disabled) {
+  background: rgba(var(--overlay-rgb), 0.1);
+  border-color: rgba(99, 102, 241, 0.5);
+  color: #fff;
+}
+.btn-ghost:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* 危险按钮 */
+.btn-danger {
+  padding: 10px 20px;
+  border: 1px solid rgba(248, 113, 113, 0.4);
+  border-radius: var(--radius-ctl);
+  background: rgba(248, 113, 113, 0.1);
+  color: var(--err);
+  font-size: 0.92rem;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+.btn-danger:hover:not(:disabled) {
+  background: rgba(248, 113, 113, 0.22);
+  border-color: var(--err);
+}
+
+/* 输入控件统一风格 */
+input[type='text'],
+input[type='number'],
+input[type='password'],
+textarea,
+select {
+  width: 100%;
+  padding: 11px 14px;
+  border: 1px solid var(--border-mid);
+  border-radius: var(--radius-ctl);
+  font-size: 0.95rem;
+  font-family: inherit;
+  color: var(--text-1);
+  background: var(--bg-3);
+  transition: border-color 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
+  box-sizing: border-box;
+}
+input::placeholder,
+textarea::placeholder {
+  color: var(--text-3);
+}
+input:focus,
+textarea:focus,
+select:focus {
+  outline: none;
+  border-color: var(--neon-1);
+  background: var(--bg-2);
+  box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.18), var(--glow-neon);
+}
+select option {
+  background: var(--bg-2);
+  color: var(--text-1);
+}
+
+/* 滑块 */
+input[type='range'] {
+  accent-color: var(--neon-1);
+}
+
+/* ============ 动效 ============ */
+
+/* 页面进入 */
+@keyframes fadeSlideUp {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+.fade-slide-up {
+  animation: fadeSlideUp 0.4s ease both;
+}
+
+/* 呼吸光点 */
+@keyframes pulseGlow {
+  0%, 100% {
+    box-shadow: 0 0 6px rgba(52, 211, 153, 0.5);
+  }
+  50% {
+    box-shadow: 0 0 14px rgba(52, 211, 153, 0.9);
+  }
+}
+
+/* 旋转 */
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.spinner {
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  border: 2px solid rgba(var(--overlay-rgb), 0.35);
+  border-top-color: #fff;
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+
+/* 流光边框（卡片 hover 顶边） */
+@keyframes sheen {
+  from {
+    background-position: -200% 0;
+  }
+  to {
+    background-position: 200% 0;
+  }
+}
+
+/* 路由切换扫描线：配合 App.vue 的 router-view transition 使用 */
+.route-enter-active {
+  transition: opacity 0.25s ease, transform 0.25s ease;
+}
+.route-enter-from {
+  opacity: 0;
+  transform: translateY(8px);
+}
+
+/* 霓虹扫光文字（装饰用，加在标题类元素上） */
+.neon-underline {
+  position: relative;
+  display: inline-block;
+}
+.neon-underline::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -6px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--accent-gradient);
+  background-size: 200% 100%;
+  animation: sheen 3s linear infinite;
+  box-shadow: 0 0 10px rgba(99, 102, 241, 0.55);
+}
+
+/* prefers-reduced-motion：关闭循环动画，保留基本过渡 */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

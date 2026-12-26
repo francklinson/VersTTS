@@ -13,6 +13,7 @@ from fastapi import HTTPException
 from backend.logger_config import OperationLogger, system_logger
 from backend.config import models, MODEL_PATHS
 from backend.core.model_manager import model_manager
+from backend.core.gpu_allocator import get_engine_local_index, get_engine_physical_gpu
 
 def get_qwen3tts_model(model_size: str = "1.7B", model_type: str = "Base"):
     """获取或加载Qwen3-TTS模型
@@ -32,6 +33,17 @@ def get_qwen3tts_model(model_size: str = "1.7B", model_type: str = "Base"):
                    f"请使用 CosyVoice 或升级 transformers 到 4.57.3（但 CosyVoice 可能会产生杂音）。"
         )
 
+    # 评审 2567603 高危：尺寸归一化必须发生在缓存键计算之前——
+    # 旧实现传入 "0.6B" 时实际加载 1.7B 权重却缓存到 0.6B 键下，
+    # 后续 "1.7B" 请求会再次加载同一份模型，显存翻倍（约 3~3.5GB/份）。
+    size_map = {
+        "1.7B": "1___7B"
+    }
+    # 如果传入0.6B，自动映射到1.7B（向后兼容）
+    if model_size == "0.6B":
+        system_logger.warning("0.6B模型已弃用，自动使用1.7B模型")
+        model_size = "1.7B"
+
     key = f"qwen3tts_{model_size}_{model_type}"
 
     # 根据 model_type 确定 display_name 和 estimated_vram_mb
@@ -48,14 +60,6 @@ def get_qwen3tts_model(model_size: str = "1.7B", model_type: str = "Base"):
         OperationLogger.log_model_load(f"Qwen3-TTS-{model_size}-{model_type}", "开始加载")
 
         from qwen_tts import Qwen3TTSModel
-        # 注：0.6B模型已弃用，仅保留1.7B支持
-        size_map = {
-            "1.7B": "1___7B"
-        }
-        # 如果传入0.6B，自动映射到1.7B（向后兼容）
-        if model_size == "0.6B":
-            system_logger.warning("0.6B模型已弃用，自动使用1.7B模型")
-            model_size = "1.7B"
         size_str = size_map.get(model_size, model_size.replace('.', '___'))
         model_path = os.path.join(MODEL_PATHS['qwen3tts'], "Qwen",
                                   f"Qwen3-TTS-12Hz-{size_str}-{model_type}")
@@ -70,7 +74,11 @@ def get_qwen3tts_model(model_size: str = "1.7B", model_type: str = "Base"):
                 raise HTTPException(status_code=500, detail=f"Qwen3-TTS 模型不存在: {model_path}")
 
         system_logger.info(f"【模型加载】Qwen3-TTS 路径: {model_path}")
-        device = "cuda:0" if torch.cuda.is_available() else "cpu"
+        # 多卡分配：从 gpu_allocator 取本地卡索引（cuda:N）
+        local_gpu = get_engine_local_index(key)
+        physical_gpu = get_engine_physical_gpu(key)
+        device = f"cuda:{local_gpu}" if torch.cuda.is_available() else "cpu"
+        system_logger.info(f"【模型加载】{display_name} 使用设备 {device}（物理卡 {physical_gpu}）")
         attn_impl = "flash_attention_2" if torch.cuda.is_available() else "eager"
 
         # 检查是否离线模式

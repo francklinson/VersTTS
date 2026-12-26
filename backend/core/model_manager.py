@@ -35,14 +35,18 @@ MAIN_PORT = os.environ.get("MAIN_PORT", "8006")
 
 class ModelMeta:
     """单个模型的元数据"""
-    __slots__ = ("key", "display_name", "last_used_time", "estimated_vram_mb", "unload_fn")
+    __slots__ = ("key", "display_name", "last_used_time", "estimated_vram_mb", "unload_fn", "gpu_id")
 
-    def __init__(self, key: str, display_name: str, estimated_vram_mb: int, unload_fn: Optional[Callable] = None):
+    def __init__(self, key: str, display_name: str, estimated_vram_mb: int,
+                 unload_fn: Optional[Callable] = None, gpu_id: Optional[str] = None):
         self.key = key
         self.display_name = display_name
         self.last_used_time: Optional[float] = None
         self.estimated_vram_mb = estimated_vram_mb
         self.unload_fn = unload_fn  # 卸载回调
+        # 该模型所在的物理卡号（多卡化后各引擎分散到不同卡）。
+        # None 时回退到全局 GPU_ID（向后兼容）。
+        self.gpu_id = gpu_id
 
 
 class ModelManager:
@@ -60,10 +64,16 @@ class ModelManager:
         self._idle_check_task: Optional[asyncio.Task] = None
         self._heartbeat_task: Optional[asyncio.Task] = None
 
-    def register(self, key: str, display_name: str, estimated_vram_mb: int, unload_fn: Optional[Callable] = None):
-        """注册一个模型到管理器"""
-        self._registry[key] = ModelMeta(key, display_name, estimated_vram_mb, unload_fn)
-        logger.info(f"【ModelManager】注册模型: {key} ({display_name}, ~{estimated_vram_mb}MB)")
+    def register(self, key: str, display_name: str, estimated_vram_mb: int,
+                 unload_fn: Optional[Callable] = None, gpu_id: Optional[str] = None):
+        """注册一个模型到管理器
+
+        Args:
+            gpu_id: 该模型所在的物理卡号。多卡化后各本地引擎分散到不同卡，
+                    需指定以便心跳/驱逐按真实卡号对齐。None 时回退全局 GPU_ID。
+        """
+        self._registry[key] = ModelMeta(key, display_name, estimated_vram_mb, unload_fn, gpu_id)
+        logger.info(f"【ModelManager】注册模型: {key} ({display_name}, ~{estimated_vram_mb}MB, gpu={gpu_id or GPU_ID})")
 
     def touch(self, key: str):
         """更新模型的最后使用时间"""
@@ -215,13 +225,19 @@ class ModelManager:
                 idle_seconds = time.time() - (meta.last_used_time if meta and meta.last_used_time else 0)
                 logger.info(f"【空闲超时】{name} 已空闲 {idle_seconds:.0f}s > {IDLE_TIMEOUT}s，自动卸载")
                 system_logger.info(f"【模型管理】{name} 空闲超时，自动卸载")
-                self.unload(key)
+                # unload 内含 gc.collect() + torch.cuda.empty_cache()，会触发 CUDA 同步，
+                # 在事件循环线程执行会阻塞所有请求。丢到线程池执行。
+                await asyncio.to_thread(self.unload, key)
 
     async def _heartbeat_loop(self):
         """定时向主服务上报主进程内各模型的状态"""
         while True:
             await asyncio.sleep(HEARTBEAT_INTERVAL)
-            self._report_heartbeat()
+            # 心跳是同步的 requests.post，必须丢到线程池执行；
+            # 否则 11 个模型依次同步 POST（各自 timeout=5s）会持续阻塞事件循环，
+            # 期间 /health、/tasks/list、SSE 推送等请求全部排队，表现为
+            # 切页/返回模型列表"有时"卡顿数秒。
+            await asyncio.to_thread(self._report_heartbeat)
 
     def _report_heartbeat(self):
         """向主服务 /services/heartbeat 上报主进程内各模型的状态"""
@@ -241,7 +257,7 @@ class ModelManager:
                         "current_version": None,
                         "vram_used_mb": vram_mb,
                         "last_used_time": meta.last_used_time,
-                        "gpu_id": GPU_ID,
+                        "gpu_id": meta.gpu_id or GPU_ID,
                     },
                     timeout=5,
                 )
@@ -259,7 +275,7 @@ class ModelManager:
                         "service_id": f"main_{key}",
                         "host": MAIN_HOST,
                         "port": int(MAIN_PORT),
-                        "gpu_id": GPU_ID,
+                        "gpu_id": meta.gpu_id or GPU_ID,
                     },
                     timeout=5,
                 )
@@ -283,19 +299,29 @@ class ModelManager:
 
     def request_eviction(self, needed_mb: int, exclude_key: str = None):
         """
-        OOM 时请求主服务驱逐同 GPU 上其他模型
+        OOM 时请求驱逐同 GPU 上其他模型
 
-        先尝试卸载主进程内的 LRU 模型，再请求主服务驱逐其他独立服务
+        多卡化后各本地引擎分散在不同卡，OOM 只需驱逐同卡模型，
+        不能误杀它卡模型。先在主进程内卸载同卡 LRU 模型，
+        再请求主服务驱逐该卡上的其他独立服务。
         """
-        # 1. 先尝试在主进程内按 LRU 卸载
+        # 确定触发 OOM 的引擎所在物理卡号
+        trigger_gpu = GPU_ID
+        if exclude_key and exclude_key in self._registry:
+            trigger_gpu = self._registry[exclude_key].gpu_id or GPU_ID
+
+        # 1. 先尝试在主进程内按 LRU 卸载【同卡】模型
         lru_models = self.get_lru_loaded_models(exclude_key=exclude_key)
         freed_mb = 0
         for key, _, est_mb in lru_models:
             if freed_mb >= needed_mb:
                 break
+            # 多卡化：只卸载与触发引擎同卡的模型，避免误杀它卡模型
             meta = self._registry.get(key)
+            if meta and meta.gpu_id is not None and meta.gpu_id != trigger_gpu:
+                continue  # 不同卡，跳过
             name = meta.display_name if meta else key
-            logger.info(f"【OOM驱逐】正在卸载主进程模型: {name} (已释放: {freed_mb}MB/{needed_mb}MB)")
+            logger.info(f"【OOM驱逐】正在卸载主进程模型: {name} (GPU:{trigger_gpu}, 已释放: {freed_mb}MB/{needed_mb}MB)")
             if self.unload(key):
                 freed_mb += est_mb
 
@@ -303,14 +329,14 @@ class ModelManager:
             logger.info(f"【OOM驱逐】主进程内已释放 {freed_mb}MB，满足需求")
             return True
 
-        # 2. 还不够，请求主服务驱逐其他独立服务
+        # 2. 还不够，请求主服务驱逐该卡上的其他独立服务
         remaining_needed = needed_mb - freed_mb
         try:
             import requests as http_requests
             resp = http_requests.post(
                 f"http://{MAIN_HOST}:{MAIN_PORT}/services/evict",
                 json={
-                    "gpu_id": GPU_ID,
+                    "gpu_id": trigger_gpu,
                     "exclude_service": "main",  # 不驱逐主进程内的模型（已自行处理）
                     "needed_mb": remaining_needed,
                 },
@@ -318,7 +344,7 @@ class ModelManager:
             )
             if resp.status_code == 200:
                 result = resp.json()
-                logger.info(f"【OOM驱逐】主服务已驱逐: {result.get('evicted_services', [])}")
+                logger.info(f"【OOM驱逐】主服务已驱逐(GPU:{trigger_gpu}): {result.get('evicted_services', [])}")
                 return True
             else:
                 logger.warning(f"【OOM驱逐】主服务返回: {resp.status_code}")

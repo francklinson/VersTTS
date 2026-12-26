@@ -62,13 +62,20 @@ except Exception as e:
 # ========== 路径配置 ==========
 sys.path.insert(0, PROJECT_ROOT)
 
+# PyJWT 安装在 lib/auth_deps（venv site-packages 属 root 不可写），
+# 必须在 import backend.core.security 之前加入 sys.path。
+_AUTH_DEPS = os.path.join(PROJECT_ROOT, "lib", "auth_deps")
+if os.path.isdir(_AUTH_DEPS) and _AUTH_DEPS not in sys.path:
+    sys.path.insert(0, _AUTH_DEPS)
+
 # ========== 导入应用组件 ==========
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import FileResponse, RedirectResponse
+from fastapi.responses import FileResponse, RedirectResponse, Response
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from backend.logger_config import OperationLogger, system_logger
+from backend.logger_config import OperationLogger, system_logger, get_uvicorn_log_config
 from backend.config import (
     PROJECT_ROOT, 
     setup_algorithm_paths, 
@@ -110,15 +117,30 @@ app.add_middleware(
 from backend.core.concurrency import concurrency_middleware
 app.middleware("http")(concurrency_middleware)
 
-# 前端页面防缓存中间件：对 /pages/ 下的 HTML 强制 no-cache，
-# 避免浏览器强缓存旧页面导致前端改动不生效（HTML 自身无版本号查询参数）。
+# 全局鉴权中间件：CAS 代理验密码签发的 JWT 校验（白名单放行登录/健康检查/静态资源）。
+# 注意 FastAPI 中间件执行顺序：通过 app.middleware("http")(m) 添加的中间件，
+# 后添加的先执行（最外层）。鉴权需先于并发限流，故在此后添加。
+from backend.core.auth_middleware import auth_middleware
+app.middleware("http")(auth_middleware)
+
+# 前端静态资源缓存中间件：
+# 1. HTML 强制 no-cache（/pages/*.html 无版本号查询参数，避免强缓存旧页面）。
+# 2. /assets/ 下的 CSS/JS/图片/字体等设长缓存——这些资源在页面里均带 ?v= 版本号
+#    引用（如 common.css?v=7），内容变更会同步更新版本号使 URL 改变，故可安全长缓存，
+#    整页跳转时省去重复下载 44KB CSS / 17KB JS 等开销。
 @app.middleware("http")
-async def no_cache_html_middleware(request: Request, call_next):
+async def static_cache_middleware(request: Request, call_next):
     response = await call_next(request)
-    if request.url.path.startswith("/pages/") and request.url.path.endswith(".html"):
+    path = request.url.path
+    # HTML 一律不缓存
+    if path.endswith(".html"):
         response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
         response.headers["Pragma"] = "no-cache"
         response.headers["Expires"] = "0"
+        return response
+    # /assets/ 下非 HTML 静态资源长缓存（1 年）
+    if path.startswith("/assets/"):
+        response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
     return response
 
 # 注册 API 路由
@@ -128,52 +150,114 @@ app.include_router(api_router)
 if os.path.exists(OUTPUTS_DIR):
     app.mount("/audio", StaticFiles(directory=OUTPUTS_DIR), name="audio")
 
-# 挂载前端静态文件 - 子目录
-frontend_dir = os.path.join(PROJECT_ROOT, "frontend")
-assets_dir = os.path.join(frontend_dir, "assets")
-pages_dir = os.path.join(frontend_dir, "pages")
-if os.path.exists(assets_dir):
-    app.mount("/assets", StaticFiles(directory=assets_dir), name="assets")
-if os.path.exists(pages_dir):
-    app.mount("/pages", StaticFiles(directory=pages_dir), name="pages")
+# 旧 frontend/ 已下线（2026-10-18，Vue 前端设为默认后）：不再挂载静态资源，
+# 旧 URL 由下方路由 301 到 /app/ 对应页，目录保留在仓库中可随时回退。
+
+# Vue 新前端（frontend-vue 构建产物）。/app/ 前缀提供 SPA，与旧 frontend/ 并存：
+# 构建：cd frontend-vue && npm run build；访问 https://<host>:8006/app/
+# SPA 回退：直接访问 /app/tasks 等深层路由时静态文件不存在，回退到 index.html
+# 由 vue-router 接管（history 模式）。assets/ 下的真实资源仍走静态文件。
+vue_dist_dir = os.path.join(PROJECT_ROOT, "frontend-vue", "dist")
+if os.path.isdir(vue_dist_dir):
+    class VueSPAFiles(StaticFiles):
+        """404 时回退 index.html（SPA history 路由）。
+        StaticFiles.get_response 对不存在的路径抛 starlette.exceptions.HTTPException(404)
+        （不是 fastapi.HTTPException——那是它的子类，except 子类捕获不到基类实例），
+        故按状态码捕获后改发 index.html。"""
+        async def get_response(self, path: str, scope):
+            try:
+                return await super().get_response(path, scope)
+            except StarletteHTTPException as exc:
+                if exc.status_code == 404:
+                    return await super().get_response("index.html", scope)
+                raise
+
+    app.mount("/app", VueSPAFiles(directory=vue_dist_dir, html=True), name="vue-app")
+
+# 天梯榜示例音频（评测落盘的 wav，<audio> 标签无法带 Authorization 头，走静态挂载）
+leaderboard_audio_dir = os.path.join(PROJECT_ROOT, "records", "leaderboard")
+if os.path.isdir(leaderboard_audio_dir):
+    app.mount("/leaderboard-audio", StaticFiles(directory=leaderboard_audio_dir), name="leaderboard-audio")
 
 
-# ========== 根路由 - 重定向到登录页面 ==========
+# ========== 根路由 - 默认进 Vue 前端（自带登录守卫，未登录跳 /app/login） ==========
 @app.get("/")
 async def root():
-    """根路径重定向到登录页面"""
-    return RedirectResponse(url="/login.html")
+    """根路径重定向到 Vue 前端"""
+    return RedirectResponse(url="/app/")
 
 
-# ========== 前端页面路由 ==========
-@app.get("/login.html")
-async def login_page():
-    """登录页面"""
-    frontend_path = os.path.join(PROJECT_ROOT, "frontend", "login.html")
-    if os.path.exists(frontend_path):
-        return FileResponse(frontend_path)
-    raise HTTPException(status_code=404, detail="登录页面不存在")
+# ========== 旧前端 URL → Vue 前端 301（frontend/ 已下线，收藏夹/历史记录不失效） ==========
+# 旧页面 → Vue 路由的映射。/pages/ 下其余页面（如 speaker.html）统归 /app/ 首页。
+_LEGACY_PAGE_MAP = {
+    "/index.html": "/app/",
+    "/login.html": "/app/login",
+    "/app.html": "/app/",
+    "/pages/index.html": "/app/",
+    "/pages/tasks.html": "/app/tasks",
+    "/pages/leaderboard.html": "/app/leaderboard",
+    "/pages/device.html": "/app/device",
+    # 引擎页：通用引擎 → /app/engine/<key>，特殊视图按 Vue 路由
+    "/pages/auk.html": "/app/auk",
+    "/pages/breeze.html": "/app/engine/breeze",
+    "/pages/cosyvoice.html": "/app/engine/cosyvoice",
+    "/pages/dasheng.html": "/app/dasheng",
+    "/pages/dotstts.html": "/app/engine/dotstts",
+    "/pages/drama3.html": "/app/engine/drama3",
+    "/pages/fcosyvoice.html": "/app/engine/fcosyvoice",
+    "/pages/fireredtts3.html": "/app/engine/fireredtts3",
+    "/pages/fishspeech.html": "/app/engine/fishspeech",
+    "/pages/gptsovits.html": "/app/engine/gptsovits",
+    "/pages/indextts.html": "/app/engine/indextts",
+    "/pages/mingtts.html": "/app/engine/mingtts",
+    "/pages/meanvc.html": "/app/vc/meanvc",
+    "/pages/omnivoice.html": "/app/engine/omnivoice",
+    "/pages/pilottts.html": "/app/engine/pilottts",
+    "/pages/qwen3tts.html": "/app/engine/qwen3tts",
+    "/pages/seedvc.html": "/app/vc/seedvc",
+    "/pages/sovits.html": "/app/sovits",
+    "/pages/vevo.html": "/app/vc/vevo",
+    "/pages/voxcpm.html": "/app/engine/voxcpm",
+    "/pages/yue.html": "/app/yue",
+    "/pages/acemusic.html": "/app/acemusic",
+    # 旧引擎无 Vue 对应页（模型未实现，正式项目中不可用），归首页
+    "/pages/chattts.html": "/app/",
+    "/pages/f5tts.html": "/app/",
+    "/pages/fireredtts.html": "/app/",
+    "/pages/openvoice.html": "/app/",
+}
 
 
-@app.get("/index.html")
-async def index_page():
-    """首页"""
-    frontend_path = os.path.join(PROJECT_ROOT, "frontend", "index.html")
-    if os.path.exists(frontend_path):
-        return FileResponse(frontend_path)
-    raise HTTPException(status_code=404, detail="首页不存在")
-
-
-@app.get("/app.html")
-async def app_page():
-    """应用页面 - 重定向到首页"""
-    return RedirectResponse(url="/index.html")
+@app.api_route("/{legacy_path:path}", methods=["GET"], include_in_schema=False)
+async def legacy_page_redirect(legacy_path: str):
+    """旧 frontend/ 页面 301 到 Vue 前端对应路由；未知路径 404。
+    仅处理 HTML 页面；旧 /assets/、/pages/ 下的 JS/CSS 一并归位避免 404 噪音。"""
+    path = f"/{legacy_path}"
+    if path in _LEGACY_PAGE_MAP:
+        return RedirectResponse(url=_LEGACY_PAGE_MAP[path], status_code=301)
+    # 旧页面引用的静态资源（common.js 等）：直接 204，浏览器反正已在跳转页
+    if path.startswith(("/assets/", "/pages/")) and not path.endswith(".html"):
+        return Response(status_code=204)
+    if path.startswith("/pages/") and path.endswith(".html"):
+        return RedirectResponse(url="/app/", status_code=301)
+    # 本路由是 GET 兜底，会抢在 FastAPI 的自动补斜杠重定向之前命中
+    # （如 /speakers 实际路由是 /speakers/）。先查补斜杠后是否存在真实
+    # 路由，存在则 307 转发，恢复被本兜底路由遮蔽的斜杠重定向行为。
+    redirected = path + "/"
+    for route in app.routes:
+        methods = getattr(route, "methods", None)
+        if methods and "GET" in methods and getattr(route, "path", None) == redirected:
+            return RedirectResponse(url=redirected, status_code=307)
+    raise HTTPException(status_code=404, detail="页面不存在")
 
 
 @app.get("/favicon.ico")
 async def favicon():
-    """网站图标 - 返回空响应避免 404 错误"""
-    return FileResponse(os.path.join(frontend_dir, "assets", "favicon.ico")) if os.path.exists(os.path.join(frontend_dir, "assets", "favicon.ico")) else RedirectResponse(url="/assets/logo.png") if os.path.exists(os.path.join(frontend_dir, "assets", "logo.png")) else ""
+    """网站图标——统一用 Vue 前端的 logo"""
+    logo = os.path.join(vue_dist_dir, "logo.svg")
+    if os.path.exists(logo):
+        return FileResponse(logo, media_type="image/svg+xml")
+    return Response(status_code=204)
 
 
 # ========== 主函数 ==========
@@ -193,5 +277,6 @@ if __name__ == "__main__":
         host=host,
         port=port,
         reload=False,
-        log_level="info"
+        log_level="info",
+        log_config=get_uvicorn_log_config(),
     )

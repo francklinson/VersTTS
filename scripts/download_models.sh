@@ -10,7 +10,8 @@ echo "=========================================="
 # 设置HF镜像加速
 export HF_ENDPOINT="https://hf-mirror.com"
 
-PROJECT_ROOT="/home/zhouchenghao/PycharmProjects/VersTTS"
+# 评审 2567603 高危：硬编码个人绝对路径完全不可移植——基于脚本自身位置动态推导
+PROJECT_ROOT="${PROJECT_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 cd "$PROJECT_ROOT"
 
 # 检查并安装huggingface-hub

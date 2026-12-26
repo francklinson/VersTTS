@@ -1,0 +1,22 @@
+[
+  {
+    "text": "欢迎使用VersTTS语音合成系统，这是JSON格式的测试文本。",
+    "speaker_id": "speaker_001"
+  },
+  {
+    "text": "今天天气真不错，适合出去散步。",
+    "speaker_id": "speaker_001"
+  },
+  {
+    "text": "人工智能技术正在快速发展，改变着我们的生活方式。",
+    "speaker_id": "speaker_002"
+  },
+  {
+    "text": "这是一个支持多说话人的批量TTS生成示例。",
+    "speaker_id": null
+  },
+  {
+    "text": "感谢您的使用，祝您有愉快的一天！",
+    "speaker_id": "speaker_002"
+  }
+]

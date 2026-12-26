@@ -1,0 +1,984 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AuK 语音生成与编辑 - VersTTS</title>
+    <link rel="icon" type="image/svg+xml" href="../assets/logo.svg">
+    <link rel="stylesheet" href="../assets/css/common.css?v=9">
+    <script src="../assets/js/common.js?v=12"></script>
+    <style>
+        .auk-theme { --primary-color: #009688; }
+        .btn-generate.auk { background: linear-gradient(135deg, #009688 0%, #00796b 100%); }
+        .btn-generate.auk:hover { box-shadow: 0 8px 25px rgba(0, 150, 136, 0.4); }
+        .info-box { background: #e0f2f1; border-left: 4px solid #009688; padding: 12px; margin-bottom: 20px; border-radius: 4px; font-size: 0.9rem; color: #004d40; }
+        .mode-tabs { display: flex; gap: 10px; margin-bottom: 20px; border-bottom: 2px solid #e0e0e0; flex-wrap: wrap; }
+        .mode-tab { padding: 10px 18px; background: none; border: none; cursor: pointer; font-size: 0.95rem; color: #666; border-bottom: 2px solid transparent; margin-bottom: -2px; transition: all 0.3s; }
+        .mode-tab.active { color: #009688; border-bottom-color: #009688; font-weight: 600; }
+        .mode-content { display: none; }
+        .mode-content.active { display: block; }
+        .group-tabs { display: flex; gap: 8px; margin-bottom: 15px; flex-wrap: wrap; }
+        .group-tab { padding: 8px 14px; border: 1px solid #b2dfdb; border-radius: 20px; cursor: pointer; font-size: 0.85rem; color: #00796b; background: white; transition: all 0.3s; }
+        .group-tab.active { background: #009688; color: white; border-color: #009688; font-weight: 600; }
+        .upload-section { margin-bottom: 20px; padding: 15px; background: #e0f2f1; border-radius: 8px; border-left: 4px solid #009688; }
+        .upload-section label { font-weight: 600; color: #004d40; display: block; margin-bottom: 8px; }
+        .upload-area { display: block; border: 2px dashed #009688; border-radius: 8px; padding: 20px; text-align: center; cursor: pointer; transition: all 0.3s; margin-top: 6px; }
+        .upload-area:hover { background: #e0f2f1; }
+        .upload-area.has-file { border-style: solid; background: #e0f2f1; }
+        .upload-area.drag-over { background: #b2dfdb; transform: scale(1.01); }
+        .upload-area input[type="file"] { display: none; }
+        .upload-tip { color: #999; font-size: 0.85rem; margin-top: 6px; }
+        .text-section { margin-bottom: 20px; }
+        .text-section label { font-weight: 600; color: #333; display: block; margin-bottom: 8px; }
+        .text-section textarea { width: 100%; min-height: 90px; padding: 12px; border: 1px solid #ddd; border-radius: 6px; font-size: 1rem; resize: vertical; box-sizing: border-box; }
+        .param-section { margin-bottom: 20px; padding: 15px; background: #fafafa; border-radius: 8px; }
+        .param-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 15px; }
+        .param-item { display: flex; flex-direction: column; }
+        .param-item label { font-size: 0.9rem; color: #666; margin-bottom: 5px; font-weight: 500; }
+        .param-item select, .param-item input { padding: 10px; border: 1px solid #ddd; border-radius: 6px; font-size: 0.95rem; }
+        .seg-group { display: flex; gap: 8px; flex-wrap: wrap; }
+        .seg-btn { padding: 8px 16px; border: 1px solid #b2dfdb; border-radius: 20px; cursor: pointer; font-size: 0.9rem; color: #00796b; background: white; transition: all 0.2s; }
+        .seg-btn.active { background: #009688; color: white; border-color: #009688; font-weight: 600; }
+        .speaker-select-wrapper { display: flex; align-items: center; gap: 10px; }
+        .speaker-select { flex: 1; padding: 12px; border: 1px solid #ddd; border-radius: 6px; font-size: 1rem; background: white; }
+        .target-tabs { display: flex; gap: 10px; margin-bottom: 15px; }
+        .target-tab { flex: 1; padding: 10px; background: white; border: 1px solid #ddd; border-radius: 6px; cursor: pointer; font-size: 0.95rem; color: #666; transition: all 0.3s; text-align: center; }
+        .target-tab.active { color: #009688; border-color: #009688; font-weight: 600; background: #e0f2f1; }
+        .target-content { display: none; }
+        .target-content.active { display: block; }
+        .advanced-details { margin-bottom: 20px; }
+        .advanced-details summary { cursor: pointer; color: #00796b; font-size: 0.9rem; font-weight: 500; padding: 8px 0; }
+        .advanced-content { padding: 12px; background: #fafafa; border-radius: 6px; margin-top: 8px; }
+        .result-section { margin-top: 20px; }
+        .queue-gen-status { padding: 12px; border-radius: 6px; margin-bottom: 15px; font-size: 0.95rem; display: none; }
+        audio { width: 100%; margin-top: 10px; }
+        .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 15px; }
+        @media (max-width: 600px) { .two-col, .param-grid { grid-template-columns: 1fr; } }
+    </style>
+</head>
+<body class="auk-theme">
+    <div class="sound-waves">
+        <div class="wave-bar"></div><div class="wave-bar"></div><div class="wave-bar"></div><div class="wave-bar"></div><div class="wave-bar"></div>
+        <div class="wave-bar"></div><div class="wave-bar"></div><div class="wave-bar"></div><div class="wave-bar"></div><div class="wave-bar"></div>
+        <div class="wave-bar"></div><div class="wave-bar"></div><div class="wave-bar"></div><div class="wave-bar"></div><div class="wave-bar"></div>
+        <div class="wave-bar"></div><div class="wave-bar"></div><div class="wave-bar"></div><div class="wave-bar"></div><div class="wave-bar"></div>
+    </div>
+    <div class="floating-notes">
+        <div class="note">♪</div><div class="note">♫</div><div class="note">♬</div><div class="note">♭</div>
+        <div class="note">♮</div><div class="note">♯</div><div class="note">𝎼</div><div class="note">𝄢</div>
+    </div>
+
+    <div class="app-container">
+        <div class="header-actions">
+            <div class="health-status">
+                <div class="health-dot online" id="healthDot"></div>
+                <span id="healthText">在线</span>
+            </div>
+        </div>
+        <div class="container">
+            <a href="../index.html" class="nav-back">← 返回模型列表</a>
+            <header>
+                <h1>🎨 AuK</h1>
+                <p>腾讯混元开源语音生成+编辑基础模型（1.5B，24kHz）</p>
+            </header>
+            <div class="main-interface">
+                <div class="model-badge"><span>🎨</span><span>AuK</span></div>
+
+                <div class="info-box">
+                    💡 AuK 是<strong>统一指令接口</strong>的语音基础模型：语音生成（零样本克隆 / 音色描述合成）、
+                    内容编辑（改词 / 歌词改写）、声学编辑（音调 / 语速 / 音量）、副语言编辑（情感 / 音色转换 / 去口音 / 非言语声 / 耳语）、
+                    增强与分离（降噪 / 说话人分离 / 人声提取）。<br>
+                    <span style="font-size:0.85rem;color:#00695c">源音频上限 45 秒（上游约 30s 源+目标预算）；编辑/增强类任务输出与源等长</span>
+                </div>
+
+                <div id="statusMessage" class="status-message"></div>
+
+                <!-- 模式分组 tabs -->
+                <div class="group-tabs" id="groupTabs">
+                    <button class="group-tab active" data-group="gen" onclick="switchGroup('gen')">🗣️ 语音生成</button>
+                    <button class="group-tab" data-group="content" onclick="switchGroup('content')">✏️ 内容编辑</button>
+                    <button class="group-tab" data-group="acoustic" onclick="switchGroup('acoustic')">🎚️ 声学编辑</button>
+                    <button class="group-tab" data-group="para" onclick="switchGroup('para')">😊 副语言编辑</button>
+                    <button class="group-tab" data-group="enhance" onclick="switchGroup('enhance')">🎧 增强与分离</button>
+                    <button class="group-tab" data-group="raw" onclick="switchGroup('raw')">🛠️ 自定义指令</button>
+                </div>
+
+                <div class="mode-tabs" id="modeTabs" style="display:none"></div>
+
+                <!-- ===== 语音生成 ===== -->
+                <div id="group-gen" class="group-content">
+                    <div class="mode-content active" id="mode-zeroshot_tts">
+                        <div class="info-box">🎭 零样本克隆：用参考音频的音色朗读目标文本</div>
+                        <div class="target-tabs">
+                            <button class="target-tab active" onclick="switchCloneTarget('speaker', this)">说话人库</button>
+                            <button class="target-tab" onclick="switchCloneTarget('upload', this)">自定义参考</button>
+                        </div>
+                        <div id="clone-speaker" class="target-content active">
+                            <div class="upload-section">
+                                <label>说话人</label>
+                                <div class="speaker-select-wrapper">
+                                    <select id="speakerSelect" class="speaker-select"></select>
+                                </div>
+                            </div>
+                        </div>
+                        <div id="clone-upload" class="target-content">
+                            <div class="upload-section">
+                                <label>参考音频（克隆音色，建议 3~10 秒）</label>
+                                <label class="upload-area" id="cloneUploadArea">
+                                    <span class="upload-text" id="cloneUploadText">📁 点击或拖拽上传参考音频（wav/mp3）</span>
+                                    <input type="file" id="cloneAudioFile" accept="audio/*,.wav,.mp3,.m4a,.flac">
+                                </label>
+                                <div class="upload-tip">音色来源；输出为该音色朗读下方文本</div>
+                            </div>
+                        </div>
+                        <div class="text-section">
+                            <label for="genTextClone">合成文本</label>
+                            <textarea id="genTextClone" placeholder="输入要用参考音色朗读的文本..."></textarea>
+                        </div>
+                    </div>
+                    <div class="mode-content" id="mode-instruct_tts">
+                        <div class="info-box">✨ 音色描述合成：无需参考音频，用文字描述想要的音色</div>
+                        <div class="text-section">
+                            <label for="voiceDescription">音色描述</label>
+                            <textarea id="voiceDescription" placeholder='例：一位二十多岁的女生，用温柔、体贴的语气说话，声音柔和亲近，语速稍慢，音色清甜自然'></textarea>
+                        </div>
+                        <div class="text-section">
+                            <label for="genTextInstruct">合成文本</label>
+                            <textarea id="genTextInstruct" placeholder="输入要合成的文本..."></textarea>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- ===== 内容编辑 ===== -->
+                <div id="group-content" class="group-content" style="display:none">
+                    <div class="mode-content active" id="mode-content_edit">
+                        <div class="upload-section">
+                            <label>待编辑音频</label>
+                            <label class="upload-area" id="contentUploadArea">
+                                <span class="upload-text" id="contentUploadText">📁 点击或拖拽上传音频（≤45 秒）</span>
+                                <input type="file" id="contentAudioFile" accept="audio/*,.wav,.mp3,.m4a,.flac">
+                            </label>
+                        </div>
+                        <div class="param-section">
+                            <div class="two-col">
+                                <div class="param-item">
+                                    <label>原句（要被替换的话）</label>
+                                    <input type="text" id="originalText" placeholder="例：but accepting what we cannot have">
+                                </div>
+                                <div class="param-item">
+                                    <label>新句（替换成的话）</label>
+                                    <input type="text" id="newText" placeholder="例：and living well with dreams unmet">
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="mode-content" id="mode-lyric_edit">
+                        <div class="info-box">🎤 歌词改写：清唱干声最佳（伴奏请先用「人声歌声提取」分离）</div>
+                        <div class="upload-section">
+                            <label>清唱音频</label>
+                            <label class="upload-area" id="lyricUploadArea">
+                                <span class="upload-text" id="lyricUploadText">📁 点击或拖拽上传清唱音频</span>
+                                <input type="file" id="lyricAudioFile" accept="audio/*,.wav,.mp3,.m4a,.flac">
+                            </label>
+                        </div>
+                        <div class="param-section">
+                            <div class="two-col">
+                                <div class="param-item">
+                                    <label>原歌词</label>
+                                    <input type="text" id="originalLyric" placeholder="例：rear view">
+                                </div>
+                                <div class="param-item">
+                                    <label>新歌词</label>
+                                    <input type="text" id="newLyric" placeholder="例：like you">
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- ===== 声学编辑 ===== -->
+                <div id="group-acoustic" class="group-content" style="display:none">
+                    <div class="mode-content active" id="mode-pitch_edit">
+                        <div class="upload-section">
+                            <label>源音频</label>
+                            <label class="upload-area" id="pitchUploadArea">
+                                <span class="upload-text" id="pitchUploadText">📁 点击或拖拽上传音频</span>
+                                <input type="file" id="pitchAudioFile" accept="audio/*,.wav,.mp3,.m4a,.flac">
+                            </label>
+                        </div>
+                        <div class="param-section">
+                            <div class="param-item">
+                                <label>方向</label>
+                                <div class="seg-group" id="pitchDirection">
+                                    <button class="seg-btn active" data-val="up" onclick="setSeg(this)">升高</button>
+                                    <button class="seg-btn" data-val="down" onclick="setSeg(this)">降低</button>
+                                </div>
+                            </div>
+                            <div class="param-item">
+                                <label>半音数</label>
+                                <div class="seg-group" id="semitones">
+                                    <button class="seg-btn active" data-val="1" onclick="setSeg(this)">1</button>
+                                    <button class="seg-btn" data-val="2" onclick="setSeg(this)">2</button>
+                                    <button class="seg-btn" data-val="3" onclick="setSeg(this)">3</button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="mode-content" id="mode-speed_edit">
+                        <div class="upload-section">
+                            <label>源音频</label>
+                            <label class="upload-area" id="speedUploadArea">
+                                <span class="upload-text" id="speedUploadText">📁 点击或拖拽上传音频</span>
+                                <input type="file" id="speedAudioFile" accept="audio/*,.wav,.mp3,.m4a,.flac">
+                            </label>
+                        </div>
+                        <div class="param-section">
+                            <div class="param-item">
+                                <label>目标语速（输出时长 = 源时长 ÷ 语速）</label>
+                                <div class="seg-group" id="speedVal">
+                                    <button class="seg-btn" data-val="0.5" onclick="setSeg(this)">0.5x</button>
+                                    <button class="seg-btn" data-val="0.75" onclick="setSeg(this)">0.75x</button>
+                                    <button class="seg-btn active" data-val="1.25" onclick="setSeg(this)">1.25x</button>
+                                    <button class="seg-btn" data-val="1.5" onclick="setSeg(this)">1.5x</button>
+                                    <button class="seg-btn" data-val="2.0" onclick="setSeg(this)">2.0x</button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="mode-content" id="mode-volume_edit">
+                        <div class="upload-section">
+                            <label>源音频</label>
+                            <label class="upload-area" id="volumeUploadArea">
+                                <span class="upload-text" id="volumeUploadText">📁 点击或拖拽上传音频</span>
+                                <input type="file" id="volumeAudioFile" accept="audio/*,.wav,.mp3,.m4a,.flac">
+                            </label>
+                        </div>
+                        <div class="param-section">
+                            <div class="param-item">
+                                <label>方向</label>
+                                <div class="seg-group" id="volumeDirection">
+                                    <button class="seg-btn active" data-val="up" onclick="setSeg(this)">升高</button>
+                                    <button class="seg-btn" data-val="down" onclick="setSeg(this)">降低</button>
+                                </div>
+                            </div>
+                            <div class="param-item">
+                                <label>分贝</label>
+                                <div class="seg-group" id="decibels">
+                                    <button class="seg-btn active" data-val="5" onclick="setSeg(this)">5 dB</button>
+                                    <button class="seg-btn" data-val="10" onclick="setSeg(this)">10 dB</button>
+                                    <button class="seg-btn" data-val="15" onclick="setSeg(this)">15 dB</button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- ===== 副语言编辑 ===== -->
+                <div id="group-para" class="group-content" style="display:none">
+                    <div class="mode-content active" id="mode-emotion_edit">
+                        <div class="upload-section">
+                            <label>源音频</label>
+                            <label class="upload-area" id="emotionUploadArea">
+                                <span class="upload-text" id="emotionUploadText">📁 点击或拖拽上传音频</span>
+                                <input type="file" id="emotionAudioFile" accept="audio/*,.wav,.mp3,.m4a,.flac">
+                            </label>
+                        </div>
+                        <div class="param-section">
+                            <div class="param-item">
+                                <label>目标情感（内容与音色保持不变）</label>
+                                <div class="seg-group" id="emotionVal">
+                                    <button class="seg-btn active" data-val="开心" onclick="setSeg(this)">😊 开心</button>
+                                    <button class="seg-btn" data-val="愤怒" onclick="setSeg(this)">😠 愤怒</button>
+                                    <button class="seg-btn" data-val="悲伤" onclick="setSeg(this)">😢 悲伤</button>
+                                    <button class="seg-btn" data-val="恐惧" onclick="setSeg(this)">😨 恐惧</button>
+                                    <button class="seg-btn" data-val="惊讶" onclick="setSeg(this)">😲 惊讶</button>
+                                    <button class="seg-btn" data-val="厌恶" onclick="setSeg(this)">🤢 厌恶</button>
+                                    <button class="seg-btn" data-val="平静" onclick="setSeg(this)">😌 平静</button>
+                                    <button class="seg-btn" data-val="兴奋" onclick="setSeg(this)">🤩 兴奋</button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="mode-content" id="mode-timbre_edit">
+                        <div class="upload-section">
+                            <label>源音频</label>
+                            <label class="upload-area" id="timbreUploadArea">
+                                <span class="upload-text" id="timbreUploadText">📁 点击或拖拽上传音频</span>
+                                <input type="file" id="timbreAudioFile" accept="audio/*,.wav,.mp3,.m4a,.flac">
+                            </label>
+                        </div>
+                        <div class="text-section">
+                            <label for="timbreDescription">目标音色描述（内容保持不变）</label>
+                            <textarea id="timbreDescription" placeholder='例：低沉沉稳的男声'></textarea>
+                        </div>
+                    </div>
+                    <div class="mode-content" id="mode-deaccent">
+                        <div class="info-box">🗣️ 去方言口音：改成标准普通话，音色与内容保持一致</div>
+                        <div class="upload-section">
+                            <label>方言语音</label>
+                            <label class="upload-area" id="deaccentUploadArea">
+                                <span class="upload-text" id="deaccentUploadText">📁 点击或拖拽上传音频</span>
+                                <input type="file" id="deaccentAudioFile" accept="audio/*,.wav,.mp3,.m4a,.flac">
+                            </label>
+                        </div>
+                    </div>
+                    <div class="mode-content" id="mode-nonverbal_remove">
+                        <div class="upload-section">
+                            <label>源音频</label>
+                            <label class="upload-area" id="nvRemoveUploadArea">
+                                <span class="upload-text" id="nvRemoveUploadText">📁 点击或拖拽上传音频</span>
+                                <input type="file" id="nvRemoveAudioFile" accept="audio/*,.wav,.mp3,.m4a,.flac">
+                            </label>
+                        </div>
+                        <div class="param-section">
+                            <div class="param-item">
+                                <label>要删除的声音</label>
+                                <div class="seg-group" id="nvRemoveType">
+                                    <button class="seg-btn active" data-val="换气声" onclick="setSeg(this)">换气声</button>
+                                    <button class="seg-btn" data-val="笑声" onclick="setSeg(this)">笑声</button>
+                                    <button class="seg-btn" data-val="咳嗽声" onclick="setSeg(this)">咳嗽声</button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="mode-content" id="mode-nonverbal_add">
+                        <div class="upload-section">
+                            <label>源音频</label>
+                            <label class="upload-area" id="nvAddUploadArea">
+                                <span class="upload-text" id="nvAddUploadText">📁 点击或拖拽上传音频</span>
+                                <input type="file" id="nvAddAudioFile" accept="audio/*,.wav,.mp3,.m4a,.flac">
+                            </label>
+                        </div>
+                        <div class="param-section">
+                            <div class="param-item">
+                                <label>声音类型</label>
+                                <div class="seg-group" id="nvAddType">
+                                    <button class="seg-btn" data-val="换气声" onclick="setSeg(this)">换气声</button>
+                                    <button class="seg-btn" data-val="笑声" onclick="setSeg(this)">笑声</button>
+                                    <button class="seg-btn active" data-val="咳嗽声" onclick="setSeg(this)">咳嗽声</button>
+                                </div>
+                            </div>
+                            <div class="param-item">
+                                <label>位置</label>
+                                <div class="seg-group" id="nvAddPos">
+                                    <button class="seg-btn active" data-val="beginning" onclick="setSeg(this)">开头</button>
+                                    <button class="seg-btn" data-val="end" onclick="setSeg(this)">结尾</button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="mode-content" id="mode-whisper_to_normal">
+                        <div class="info-box">🗣️ 耳语 → 正常：把气声耳语还原成正常说话</div>
+                        <div class="upload-section">
+                            <label>耳语音频</label>
+                            <label class="upload-area" id="w2nUploadArea">
+                                <span class="upload-text" id="w2nUploadText">📁 点击或拖拽上传音频</span>
+                                <input type="file" id="w2nAudioFile" accept="audio/*,.wav,.mp3,.m4a,.flac">
+                            </label>
+                        </div>
+                    </div>
+                    <div class="mode-content" id="mode-normal_to_whisper">
+                        <div class="info-box">🤫 正常 → 耳语：用气声耳语方式重新演绎</div>
+                        <div class="upload-section">
+                            <label>正常语音</label>
+                            <label class="upload-area" id="n2wUploadArea">
+                                <span class="upload-text" id="n2wUploadText">📁 点击或拖拽上传音频</span>
+                                <input type="file" id="n2wAudioFile" accept="audio/*,.wav,.mp3,.m4a,.flac">
+                            </label>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- ===== 增强与分离 ===== -->
+                <div id="group-enhance" class="group-content" style="display:none">
+                    <div class="mode-content active" id="mode-speech_enhance">
+                        <div class="upload-section">
+                            <label>待增强音频</label>
+                            <label class="upload-area" id="enhanceUploadArea">
+                                <span class="upload-text" id="enhanceUploadText">📁 点击或拖拽上传音频</span>
+                                <input type="file" id="enhanceAudioFile" accept="audio/*,.wav,.mp3,.m4a,.flac">
+                            </label>
+                        </div>
+                        <div class="param-section">
+                            <div class="param-item">
+                                <label>增强类型</label>
+                                <div class="seg-group" id="enhanceMode">
+                                    <button class="seg-btn" data-val="denoise" onclick="setSeg(this)">仅降噪</button>
+                                    <button class="seg-btn" data-val="dereverb" onclick="setSeg(this)">仅去混响</button>
+                                    <button class="seg-btn active" data-val="full" onclick="setSeg(this)">全面增强</button>
+                                    <button class="seg-btn" data-val="restore" onclick="setSeg(this)">音质修复</button>
+                                </div>
+                            </div>
+                            <div class="param-item" id="issueTypeItem" style="display:none">
+                                <label>修复的问题类型</label>
+                                <div class="seg-group" id="issueType">
+                                    <button class="seg-btn active" data-val="电话感" onclick="setSeg(this)">电话感</button>
+                                    <button class="seg-btn" data-val="闷声" onclick="setSeg(this)">闷声</button>
+                                    <button class="seg-btn" data-val="削波" onclick="setSeg(this)">削波</button>
+                                    <button class="seg-btn" data-val="丢包" onclick="setSeg(this)">丢包</button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="mode-content" id="mode-speech_separation">
+                        <div class="info-box">👥 说话人分离：按开始说话的顺序保留指定说话人</div>
+                        <div class="upload-section">
+                            <label>多人对话音频</label>
+                            <label class="upload-area" id="ssUploadArea">
+                                <span class="upload-text" id="ssUploadText">📁 点击或拖拽上传音频</span>
+                                <input type="file" id="ssAudioFile" accept="audio/*,.wav,.mp3,.m4a,.flac">
+                            </label>
+                        </div>
+                        <div class="param-section">
+                            <div class="param-item">
+                                <label>保留第几个说话人</label>
+                                <div class="seg-group" id="speakerOrder">
+                                    <button class="seg-btn active" data-val="1" onclick="setSeg(this)">第 1 个</button>
+                                    <button class="seg-btn" data-val="2" onclick="setSeg(this)">第 2 个</button>
+                                    <button class="seg-btn" data-val="3" onclick="setSeg(this)">第 3 个</button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="mode-content" id="mode-music_separation">
+                        <div class="upload-section">
+                            <label>混合音频</label>
+                            <label class="upload-area" id="musicUploadArea">
+                                <span class="upload-text" id="musicUploadText">📁 点击或拖拽上传音频</span>
+                                <input type="file" id="musicAudioFile" accept="audio/*,.wav,.mp3,.m4a,.flac">
+                            </label>
+                        </div>
+                        <div class="param-section">
+                            <div class="param-item">
+                                <label>提取内容</label>
+                                <div class="seg-group" id="extractMode">
+                                    <button class="seg-btn active" data-val="singing" onclick="setSeg(this)">仅歌声</button>
+                                    <button class="seg-btn" data-val="all_vocals" onclick="setSeg(this)">所有人声</button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="mode-content" id="mode-target_speaker_extraction">
+                        <div class="info-box">🎯 目标说话人提取：按「说了什么」定位目标说话人</div>
+                        <div class="upload-section">
+                            <label>多人对话音频</label>
+                            <label class="upload-area" id="tseUploadArea">
+                                <span class="upload-text" id="tseUploadText">📁 点击或拖拽上传音频</span>
+                                <input type="file" id="tseAudioFile" accept="audio/*,.wav,.mp3,.m4a,.flac">
+                            </label>
+                        </div>
+                        <div class="text-section">
+                            <label for="speakerContent">目标说话人说的话（片段即可）</label>
+                            <textarea id="speakerContent" placeholder='例：今天天气不错'></textarea>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- ===== 自定义指令 ===== -->
+                <div id="group-raw" class="group-content" style="display:none">
+                    <div class="mode-content active" id="mode-raw">
+                        <div class="info-box">🛠️ 高级模式：直接输入 AuK 完整自然语言指令（模板见官方 Cookbook）</div>
+                        <div class="upload-section">
+                            <label>音频（部分任务需要，可留空）</label>
+                            <label class="upload-area" id="rawUploadArea">
+                                <span class="upload-text" id="rawUploadText">📁 点击或拖拽上传音频（可选）</span>
+                                <input type="file" id="rawAudioFile" accept="audio/*,.wav,.mp3,.m4a,.flac">
+                            </label>
+                        </div>
+                        <div class="text-section">
+                            <label for="rawInstruction">完整指令</label>
+                            <textarea id="rawInstruction" placeholder="例：Replace '原文' with '新文'."></textarea>
+                        </div>
+                        <div class="param-section">
+                            <div class="param-item">
+                                <label>目标时长 gen_seconds（秒，raw 模式必填）</label>
+                                <input type="number" id="rawGenSeconds" min="0.5" max="30" step="0.5" placeholder="例：7.0">
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 高级参数 -->
+                <details class="advanced-details">
+                    <summary>⚙️ 高级参数（可选）</summary>
+                    <div class="advanced-content">
+                        <div class="param-grid">
+                            <div class="param-item">
+                                <label>模型变体</label>
+                                <select id="modelVariant">
+                                    <option value="flash" selected>Flash（默认，4 步快速推理）</option>
+                                    <option value="base">Base（32 步 + CFG，质量优先，较慢）</option>
+                                </select>
+                            </div>
+                            <div class="param-item">
+                                <label>随机种子（可选，数字）</label>
+                                <input type="number" id="seedInput" placeholder="留空为随机">
+                            </div>
+                            <div class="param-item">
+                                <label>目标时长覆盖 gen_seconds（秒，可选）</label>
+                                <input type="number" id="genSecondsInput" min="0.5" max="30" step="0.5" placeholder="留空为自动估算">
+                            </div>
+                        </div>
+                    </div>
+                </details>
+
+                <!-- 提交按钮 -->
+                <div style="text-align: center; margin: 25px 0;">
+                    <button class="btn-generate auk" onclick="addToQueue()" id="generateBtn">🎨 执行任务</button>
+                </div>
+
+                <!-- 结果区 -->
+                <div class="result-section" id="resultSection" style="display:none">
+                    <h3>生成结果</h3>
+                    <div id="queueGenStatus" class="queue-gen-status"></div>
+                    <div id="instructionEcho" style="display:none; font-size:0.85rem; color:#666; background:#fafafa; padding:8px 12px; border-radius:6px; margin-bottom:10px;"></div>
+                    <audio controls id="audioPlayer" style="display:none"></audio>
+                    <a id="downloadLink" style="display:none; margin-top:10px;" class="btn-generate auk" download>⬇️ 下载音频</a>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let currentGroup = 'gen';
+        let currentMode = 'zeroshot_tts';
+        let cloneTarget = 'speaker';
+        let selectedSpeakerId = null;
+        let pollingTaskId = null;
+        let pollingTimer = null;
+
+        // 各分组 → 模式列表
+        const GROUP_MODES = {
+            gen: [
+                { id: 'zeroshot_tts', label: '零样本克隆' },
+                { id: 'instruct_tts', label: '音色描述合成' },
+            ],
+            content: [
+                { id: 'content_edit', label: '内容改词' },
+                { id: 'lyric_edit', label: '歌词改写' },
+            ],
+            acoustic: [
+                { id: 'pitch_edit', label: '音调' },
+                { id: 'speed_edit', label: '语速' },
+                { id: 'volume_edit', label: '音量' },
+            ],
+            para: [
+                { id: 'emotion_edit', label: '情感' },
+                { id: 'timbre_edit', label: '音色转换' },
+                { id: 'deaccent', label: '去口音' },
+                { id: 'nonverbal_remove', label: '删非言语声' },
+                { id: 'nonverbal_add', label: '加非言语声' },
+                { id: 'whisper_to_normal', label: '耳语→正常' },
+                { id: 'normal_to_whisper', label: '正常→耳语' },
+            ],
+            enhance: [
+                { id: 'speech_enhance', label: '语音增强' },
+                { id: 'speech_separation', label: '说话人分离' },
+                { id: 'music_separation', label: '人声歌声提取' },
+                { id: 'target_speaker_extraction', label: '目标说话人提取' },
+            ],
+            raw: [
+                { id: 'raw', label: '自定义指令' },
+            ],
+        };
+
+        // 上传路径记录（mode → 服务器路径）
+        const uploadedPaths = {};
+
+        function switchGroup(group) {
+            currentGroup = group;
+            document.querySelectorAll('.group-tab').forEach(t => t.classList.remove('active'));
+            document.querySelector(`.group-tab[data-group="${group}"]`).classList.add('active');
+            document.querySelectorAll('.group-content').forEach(g => g.style.display = 'none');
+            document.getElementById(`group-${group}`).style.display = 'block';
+            switchMode(GROUP_MODES[group][0].id);
+        }
+
+        function switchMode(mode) {
+            currentMode = mode;
+            // 只重建本分组的模式 tabs
+            const tabsEl = document.getElementById('modeTabs');
+            const modes = GROUP_MODES[currentGroup];
+            if (modes.length > 1) {
+                tabsEl.style.display = 'flex';
+                tabsEl.innerHTML = modes.map(m =>
+                    `<button class="mode-tab ${m.id === mode ? 'active' : ''}" onclick="switchMode('${m.id}')">${m.label}</button>`
+                ).join('');
+            } else {
+                tabsEl.style.display = 'none';
+            }
+            // 本分组内切换 mode-content
+            document.querySelectorAll(`#group-${currentGroup} .mode-content`).forEach(c => c.classList.remove('active'));
+            const el = document.getElementById(`mode-${mode}`);
+            if (el) el.classList.add('active');
+        }
+
+        function switchCloneTarget(which, btn) {
+            cloneTarget = which;
+            document.querySelectorAll('#mode-zeroshot_tts .target-tab').forEach(t => t.classList.remove('active'));
+            btn.classList.add('active');
+            document.getElementById('clone-speaker').classList.toggle('active', which === 'speaker');
+            document.getElementById('clone-upload').classList.toggle('active', which === 'upload');
+        }
+
+        // 分段按钮选中 + 联动（增强类型的"音质修复"展开问题类型）
+        function setSeg(btn) {
+            const group = btn.parentElement;
+            group.querySelectorAll('.seg-btn').forEach(b => b.classList.remove('active'));
+            btn.classList.add('active');
+            if (group.id === 'enhanceMode') {
+                document.getElementById('issueTypeItem').style.display = btn.dataset.val === 'restore' ? '' : 'none';
+            }
+        }
+
+        function getSegVal(groupId) {
+            const active = document.querySelector(`#${groupId} .seg-btn.active`);
+            return active ? active.dataset.val : null;
+        }
+
+        // 音频上传
+        async function uploadAudio(file, areaId, textId, mode) {
+            if (!file) return null;
+            const okType = file.type.startsWith('audio/') || /\.(wav|mp3|m4a|flac|ogg|aac)$/i.test(file.name);
+            if (!okType) { VersTTS.showStatus('请上传音频文件（wav/mp3 等）', true); return null; }
+            try {
+                VersTTS.showStatus('正在上传音频...');
+                const formData = new FormData();
+                formData.append('file', file);
+                const resp = await VersTTS.apiFetch(`${VersTTS.API_BASE}/tts/auk/upload-audio`, { method: 'POST', body: formData });
+                const data = await resp.json();
+                if (data.success) {
+                    const area = document.getElementById(areaId);
+                    const txt = document.getElementById(textId);
+                    area.classList.add('has-file');
+                    txt.textContent = `✅ 已上传: ${file.name}`;
+                    uploadedPaths[mode] = data.path;
+                    VersTTS.showStatus('音频上传完成');
+                    return data.path;
+                }
+                throw new Error(data.detail || '上传失败');
+            } catch (e) {
+                VersTTS.showStatus('上传音频失败: ' + e.message, true);
+                return null;
+            }
+        }
+
+        // 绑定所有上传区：input id 形如 cloneAudioFile → 模式 zeroshot_tts 需特殊映射，
+        // 其余如 contentAudioFile → content_edit、pitchAudioFile → pitch_edit
+        const FILE_INPUT_MODE = {
+            cloneAudioFile: 'zeroshot_tts', contentAudioFile: 'content_edit', lyricAudioFile: 'lyric_edit',
+            pitchAudioFile: 'pitch_edit', speedAudioFile: 'speed_edit', volumeAudioFile: 'volume_edit',
+            emotionAudioFile: 'emotion_edit', timbreAudioFile: 'timbre_edit', deaccentAudioFile: 'deaccent',
+            nvRemoveAudioFile: 'nonverbal_remove', nvAddAudioFile: 'nonverbal_add',
+            w2nAudioFile: 'whisper_to_normal', n2wAudioFile: 'normal_to_whisper',
+            enhanceAudioFile: 'speech_enhance', ssAudioFile: 'speech_separation',
+            musicAudioFile: 'music_separation', tseAudioFile: 'target_speaker_extraction',
+            rawAudioFile: 'raw',
+        };
+        document.querySelectorAll('input[type="file"][id$="AudioFile"]').forEach(input => {
+            const mode = FILE_INPUT_MODE[input.id];
+            if (!mode) return;
+            const area = input.closest('.upload-area');
+            const areaId = area.id;
+            const textId = areaId.replace('Area', 'Text');
+            // 点选
+            input.addEventListener('change', e => { if (e.target.files[0]) uploadAudio(e.target.files[0], areaId, textId, mode); });
+            // 拖拽
+            area.addEventListener('dragover', e => { e.preventDefault(); area.classList.add('drag-over'); });
+            area.addEventListener('dragleave', () => area.classList.remove('drag-over'));
+            area.addEventListener('drop', e => {
+                e.preventDefault(); area.classList.remove('drag-over');
+                if (e.dataTransfer.files[0]) { input.files = e.dataTransfer.files; uploadAudio(e.dataTransfer.files[0], areaId, textId, mode); }
+            });
+        });
+
+        // 加载说话人库（与其他页面同构）
+        async function loadSpeakers() {
+            try {
+                const response = await VersTTS.apiFetch(`${VersTTS.API_BASE}/speakers`);
+                if (response.ok) {
+                    const data = await response.json();
+                    if (data.success) {
+                        const select = document.getElementById('speakerSelect');
+                        select.innerHTML = '<option value="">-- 请选择说话人 --</option>';
+                        (data.speakers || []).forEach(sp => {
+                            const opt = document.createElement('option');
+                            opt.value = sp.id;
+                            opt.textContent = sp.name;
+                            select.appendChild(opt);
+                        });
+                    }
+                }
+            } catch (e) {
+                console.warn('加载说话人列表失败:', e);
+            }
+            document.getElementById('speakerSelect').addEventListener('change', e => {
+                selectedSpeakerId = e.target.value || null;
+            });
+        }
+
+        // 收集当前模式的任务参数
+        function collectParams() {
+            const params = { model: 'auk', mode: currentMode };
+            const instr = {};
+            const mode = currentMode;
+
+            if (mode === 'zeroshot_tts') {
+                const text = document.getElementById('genTextClone').value.trim();
+                if (!text) { VersTTS.showStatus('请输入合成文本', true); return null; }
+                params.text = text;
+                instr.text = text;
+                if (cloneTarget === 'speaker') {
+                    if (!selectedSpeakerId) { VersTTS.showStatus('请选择说话人', true); return null; }
+                    params.speaker_id = selectedSpeakerId;
+                } else {
+                    const refPath = uploadedPaths['zeroshot_tts'];
+                    if (!refPath) { VersTTS.showStatus('请上传参考音频', true); return null; }
+                    params.ref_audio = refPath;
+                }
+            } else if (mode === 'instruct_tts') {
+                const desc = document.getElementById('voiceDescription').value.trim();
+                const text = document.getElementById('genTextInstruct').value.trim();
+                if (!desc) { VersTTS.showStatus('请输入音色描述', true); return null; }
+                if (!text) { VersTTS.showStatus('请输入合成文本', true); return null; }
+                params.text = text;
+                instr.voice_description = desc;
+                instr.text = text;
+            } else if (mode === 'content_edit') {
+                const src = uploadedPaths['content_edit'];
+                const orig = document.getElementById('originalText').value.trim();
+                const neu = document.getElementById('newText').value.trim();
+                if (!src) { VersTTS.showStatus('请上传待编辑音频', true); return null; }
+                if (!orig || !neu) { VersTTS.showStatus('请填写原句和新句', true); return null; }
+                params.source_audio = src;
+                params.text = `改词:${orig}→${neu}`.slice(0, 50);
+                instr.original_text = orig;
+                instr.new_text = neu;
+            } else if (mode === 'lyric_edit') {
+                const src = uploadedPaths['lyric_edit'];
+                const orig = document.getElementById('originalLyric').value.trim();
+                const neu = document.getElementById('newLyric').value.trim();
+                if (!src) { VersTTS.showStatus('请上传清唱音频', true); return null; }
+                if (!orig || !neu) { VersTTS.showStatus('请填写原歌词和新歌词', true); return null; }
+                params.source_audio = src;
+                params.text = `歌词改写:${orig}→${neu}`.slice(0, 50);
+                instr.original_lyric = orig;
+                instr.new_lyric = neu;
+            } else if (mode === 'pitch_edit') {
+                const src = uploadedPaths['pitch_edit'];
+                if (!src) { VersTTS.showStatus('请上传源音频', true); return null; }
+                params.source_audio = src;
+                params.text = 'AuK音调调整';
+                instr.direction = getSegVal('pitchDirection');
+                instr.semitones = getSegVal('semitones');
+            } else if (mode === 'speed_edit') {
+                const src = uploadedPaths['speed_edit'];
+                if (!src) { VersTTS.showStatus('请上传源音频', true); return null; }
+                params.source_audio = src;
+                params.text = 'AuK语速调整';
+                instr.speed = getSegVal('speedVal');
+            } else if (mode === 'volume_edit') {
+                const src = uploadedPaths['volume_edit'];
+                if (!src) { VersTTS.showStatus('请上传源音频', true); return null; }
+                params.source_audio = src;
+                params.text = 'AuK音量调整';
+                instr.direction = getSegVal('volumeDirection');
+                instr.decibels = getSegVal('decibels');
+            } else if (mode === 'emotion_edit') {
+                const src = uploadedPaths['emotion_edit'];
+                if (!src) { VersTTS.showStatus('请上传源音频', true); return null; }
+                params.source_audio = src;
+                const emo = getSegVal('emotionVal');
+                params.text = `AuK情感转换:${emo}`;
+                instr.emotion = emo;
+            } else if (mode === 'timbre_edit') {
+                const src = uploadedPaths['timbre_edit'];
+                const desc = document.getElementById('timbreDescription').value.trim();
+                if (!src) { VersTTS.showStatus('请上传源音频', true); return null; }
+                if (!desc) { VersTTS.showStatus('请输入目标音色描述', true); return null; }
+                params.source_audio = src;
+                params.text = 'AuK音色转换';
+                instr.timbre_description = desc;
+            } else if (mode === 'deaccent') {
+                const src = uploadedPaths['deaccent'];
+                if (!src) { VersTTS.showStatus('请上传方言语音', true); return null; }
+                params.source_audio = src;
+                params.text = 'AuK去方言口音';
+            } else if (mode === 'nonverbal_remove') {
+                const src = uploadedPaths['nonverbal_remove'];
+                if (!src) { VersTTS.showStatus('请上传源音频', true); return null; }
+                params.source_audio = src;
+                params.text = 'AuK删非言语声';
+                instr.sound_type = getSegVal('nvRemoveType');
+            } else if (mode === 'nonverbal_add') {
+                const src = uploadedPaths['nonverbal_add'];
+                if (!src) { VersTTS.showStatus('请上传源音频', true); return null; }
+                params.source_audio = src;
+                params.text = 'AuK加非言语声';
+                instr.sound_type = getSegVal('nvAddType');
+                instr.position = getSegVal('nvAddPos');
+            } else if (mode === 'whisper_to_normal') {
+                const src = uploadedPaths['whisper_to_normal'];
+                if (!src) { VersTTS.showStatus('请上传耳语音频', true); return null; }
+                params.source_audio = src;
+                params.text = 'AuK耳语转正常';
+            } else if (mode === 'normal_to_whisper') {
+                const src = uploadedPaths['normal_to_whisper'];
+                if (!src) { VersTTS.showStatus('请上传正常语音', true); return null; }
+                params.source_audio = src;
+                params.text = 'AuK正常转耳语';
+            } else if (mode === 'speech_enhance') {
+                const src = uploadedPaths['speech_enhance'];
+                if (!src) { VersTTS.showStatus('请上传待增强音频', true); return null; }
+                params.source_audio = src;
+                const enh = getSegVal('enhanceMode');
+                params.text = 'AuK语音增强';
+                instr.enhance_mode = enh;
+                if (enh === 'restore') instr.issue_type = getSegVal('issueType');
+            } else if (mode === 'speech_separation') {
+                const src = uploadedPaths['speech_separation'];
+                if (!src) { VersTTS.showStatus('请上传多人对话音频', true); return null; }
+                params.source_audio = src;
+                params.text = 'AuK说话人分离';
+                instr.speaker_order = getSegVal('speakerOrder');
+            } else if (mode === 'music_separation') {
+                const src = uploadedPaths['music_separation'];
+                if (!src) { VersTTS.showStatus('请上传混合音频', true); return null; }
+                params.source_audio = src;
+                params.text = 'AuK人声提取';
+                instr.extract_mode = getSegVal('extractMode');
+            } else if (mode === 'target_speaker_extraction') {
+                const src = uploadedPaths['target_speaker_extraction'];
+                const content = document.getElementById('speakerContent').value.trim();
+                if (!src) { VersTTS.showStatus('请上传多人对话音频', true); return null; }
+                if (!content) { VersTTS.showStatus('请输入目标说话人说的内容', true); return null; }
+                params.source_audio = src;
+                params.text = `AuK目标说话人提取:${content}`.slice(0, 50);
+                instr.speaker_content = content;
+            } else if (mode === 'raw') {
+                const instruction = document.getElementById('rawInstruction').value.trim();
+                const gs = document.getElementById('rawGenSeconds').value;
+                if (!instruction) { VersTTS.showStatus('请输入完整指令', true); return null; }
+                if (!gs) { VersTTS.showStatus('raw 模式必须填写目标时长 gen_seconds', true); return null; }
+                const src = uploadedPaths['raw'];
+                if (src) params.source_audio = src;
+                params.text = instruction.slice(0, 50);
+                instr.raw_instruction = instruction;
+                params.gen_seconds = gs;
+            }
+
+            // 高级参数
+            const variant = document.getElementById('modelVariant').value;
+            if (variant !== 'flash') params.model_variant = variant;
+            const seed = document.getElementById('seedInput').value.trim();
+            if (seed) params.seed = seed;
+            const gsOverride = document.getElementById('genSecondsInput').value.trim();
+            if (gsOverride && mode !== 'raw') params.gen_seconds = gsOverride;
+
+            params.instruction_params = JSON.stringify(instr);
+            return params;
+        }
+
+        // 加入任务队列
+        async function addToQueue() {
+            const params = collectParams();
+            if (!params) return;
+            try {
+                const formData = new FormData();
+                Object.entries(params).forEach(([k, v]) => formData.append(k, v));
+                const response = await VersTTS.apiFetch(`${VersTTS.API_BASE}/tasks/submit`, {
+                    method: 'POST', body: formData
+                });
+                const data = await response.json();
+                if (data.success) {
+                    const queueMsg = data.queue_position !== null ? ` (队列位置: ${data.queue_position + 1})` : '';
+                    VersTTS.showStatus(`已加入任务队列${queueMsg}，完成后将自动显示结果...`);
+                    startPollingTask(data.task_id);
+                } else {
+                    throw new Error(data.message || '提交失败');
+                }
+            } catch (error) {
+                VersTTS.showStatus('提交任务失败: ' + error.message, true);
+            }
+        }
+
+        function startPollingTask(taskId) {
+            stopPollingTask();
+            pollingTaskId = taskId;
+            const resultSection = document.getElementById('resultSection');
+            const audioPlayer = document.getElementById('audioPlayer');
+            const downloadLink = document.getElementById('downloadLink');
+            audioPlayer.style.display = 'none';
+            downloadLink.style.display = 'none';
+            resultSection.style.display = 'block';
+            const statusEl = document.getElementById('queueGenStatus');
+            statusEl.style.display = 'block';
+            statusEl.style.background = '#e3f2fd';
+            statusEl.style.color = '#1565c0';
+            statusEl.innerHTML = '⏳ 任务已提交到队列，正在等待执行...';
+            resultSection.scrollIntoView({ behavior: 'smooth' });
+
+            VersTTS.subscribeTask(taskId, {
+                onCompleted: (data) => { displayTaskResult(data); },
+                onFailed: (data) => {
+                    statusEl.innerHTML = '❌ 任务失败: ' + (data.error_message || '未知错误');
+                    statusEl.style.background = '#ffebee';
+                    statusEl.style.color = '#c62828';
+                    VersTTS.showStatus('任务失败: ' + (data.error_message || ''), true);
+                },
+                onProcessing: (data) => {
+                    statusEl.innerHTML = '🎨 正在执行（首次需加载模型约 20-30 秒，Base 变体更慢）...';
+                    statusEl.style.background = '#fff3e0';
+                    statusEl.style.color = '#e65100';
+                },
+                onQueued: (data) => {
+                    statusEl.innerHTML = '⏳ 排队中，请稍候...';
+                    statusEl.style.background = '#e0f2f1';
+                    statusEl.style.color = '#00796b';
+                },
+                onError: (msg) => {
+                    statusEl.innerHTML = `⚠️ 获取任务状态失败：${msg}<br>可前往 <a href="tasks.html">任务列表</a> 查看`;
+                    statusEl.style.background = '#ffebee';
+                    statusEl.style.color = '#c62828';
+                }
+            });
+        }
+
+        function stopPollingTask() {
+            if (pollingTaskId && VersTTS.unsubscribeTask) {
+                VersTTS.unsubscribeTask(pollingTaskId);
+            }
+            pollingTaskId = null;
+        }
+
+        function displayTaskResult(data) {
+            const statusEl = document.getElementById('queueGenStatus');
+            statusEl.style.display = 'block';
+            statusEl.style.background = '#e8f5e9';
+            statusEl.style.color = '#2e7d32';
+            statusEl.innerHTML = '✅ 生成完成！';
+            const result = data.result || {};
+            if (result.audio_url) {
+                const audioUrl = VersTTS.API_BASE + result.audio_url;
+                const audioPlayer = document.getElementById('audioPlayer');
+                audioPlayer.src = audioUrl;
+                audioPlayer.style.display = 'block';
+                const downloadLink = document.getElementById('downloadLink');
+                downloadLink.href = audioUrl;
+                downloadLink.style.display = 'inline-block';
+            }
+            if (result.instruction) {
+                const echo = document.getElementById('instructionEcho');
+                echo.style.display = 'block';
+                echo.textContent = '指令: ' + result.instruction;
+            }
+        }
+
+        // 初始化
+        document.addEventListener('DOMContentLoaded', () => {
+            loadSpeakers();
+            switchGroup('gen');
+        });
+    </script>
+</body>
+</html>

@@ -18,7 +18,6 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from functools import wraps
 
-import torch
 from fastapi import HTTPException, Request
 
 from backend.logger_config import system_logger
@@ -59,18 +58,23 @@ class GPULock:
         """
         self.waiting_count += 1
         system_logger.info(f"【GPU锁】任务 {task_id[:8]}... 等待获取GPU锁，当前等待: {self.waiting_count}")
-        
+        acquired = False
         try:
             await asyncio.wait_for(self._lock.acquire(), timeout=timeout)
+            acquired = True
             self.current_holder = task_id
             self.holder_start_time = datetime.now()
-            self.waiting_count -= 1
             system_logger.info(f"【GPU锁】任务 {task_id[:8]}... 已获取GPU锁")
             return True
         except asyncio.TimeoutError:
-            self.waiting_count -= 1
             system_logger.warning(f"【GPU锁】任务 {task_id[:8]}... 获取GPU锁超时")
             return False
+        finally:
+            # 评审 2567602 #60：等待锁的协程被取消（客户端断连）时
+            # CancelledError 不经过 TimeoutError 分支，计数永不回退——
+            # 用 finally 保证未获取成功必然回退
+            if not acquired:
+                self.waiting_count -= 1
     
     def release(self):
         """释放GPU锁"""

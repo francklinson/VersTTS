@@ -4,8 +4,10 @@
 """
 
 import os
+import re
 import time
 import base64
+import difflib
 from datetime import datetime
 from typing import Optional
 
@@ -73,8 +75,6 @@ def build_meaningful_filename(model: str, mode: str, text: str, index: int = 0, 
         prefix: 前缀（可选，用于区分不同来源）
         instruct_prompt: 指令文本（可选，instruct_text/control_prompt/voice_design_prompt）
     """
-    import re
-
     # 文件名清洗：保留中文、英文、数字、下划线，其余移除
     def _clean(s: str, limit: int) -> str:
         cleaned = re.sub(r'[^\w一-鿿]', '', s or '')
@@ -124,7 +124,9 @@ def save_temp_audio(audio_data: np.ndarray, sample_rate: int,
                     prefix: str = "tts", mode: str = None,
                     text: str = None, speaker_name: str = None,
                     instruct_prompt: str = None,
-                    index: int = 0, batch_total: int = 1) -> str:
+                    index: int = 0, batch_total: int = 1,
+                    verify_threshold: float = None,
+                    verify_enabled: bool = None) -> str:
     """
     保存临时音频文件
 
@@ -140,6 +142,8 @@ def save_temp_audio(audio_data: np.ndarray, sample_rate: int,
         instruct_prompt: 指令文本（可选，写入文件名指令段）
         index: 批量生成时的索引
         batch_total: 批量生成总数
+        verify_threshold: 内容校验相似度阈值，None 时用 config 默认；供 instruct 等发音受控模式传入更宽松阈值
+        verify_enabled: 是否启用内置内容校验；传 False 可跳过内置校验，由调用方自行校验（避免重复 ASR）
     """
     from backend.config import OUTPUTS_DIR
     os.makedirs(OUTPUTS_DIR, exist_ok=True)
@@ -168,7 +172,10 @@ def save_temp_audio(audio_data: np.ndarray, sample_rate: int,
     # 内容校验（需求2）：ASR 识别后与输入文本比对相似度，不达标则删除并抛 AudioVerifyError。
     # 用 text 参数作为期望文本；校验关闭/无 text/ASR 异常时放行不阻断。
     # 各即时路由的 except Exception 会将该异常透传为 HTTP 500。
-    verify_and_cleanup(temp_path, text, model_tag=prefix or "tts")
+    # verify_enabled=False 时跳过内置校验，由调用方自行校验（避免重复 ASR）。
+    if verify_enabled is not False:
+        verify_and_cleanup(temp_path, text, model_tag=prefix or "tts",
+                           threshold=verify_threshold)
 
     return temp_path
 
@@ -274,7 +281,6 @@ class AudioVerifyError(Exception):
 
 def _normalize_text_for_verify(text: str) -> str:
     """文本归一化：去除标点、空白，保留中文与字母数字并转小写，统一用于相似度比对。"""
-    import re
     if not text:
         return ""
     return re.sub(r"[^\w一-鿿]", "", text).lower()
@@ -292,9 +298,7 @@ def _substr_similarity_inner(short: str, long: str) -> float:
     if s in l:
         return 1.0
     if len(s) > len(l):
-        import difflib
         return difflib.SequenceMatcher(None, s, l).ratio()
-    import difflib
     best = 0.0
     for i in range(len(l) - len(s) + 1):
         v = difflib.SequenceMatcher(None, s, l[i:i + len(s)]).ratio()
@@ -320,7 +324,6 @@ def text_similarity(asr_text: str, expected_text: str) -> float:
         return 1.0
     if not a or not b:
         return 0.0
-    import difflib
     overall = difflib.SequenceMatcher(None, a, b).ratio()
     if len(b) <= len(a):
         sub = _substr_similarity_inner(expected_text, asr_text)
@@ -373,6 +376,43 @@ def verify_audio_content(audio_path: str, expected_text: str,
     return False, round(similarity, 3), asr_text, "below_threshold"
 
 
+def audiocpp_verify_policy(engine_key: str, mode: str, text: str):
+    """audio.cpp 引擎的 ASR 内容校验策略（单条与批量共用，避免两处规则漂移）。
+
+    返回 (verify_text, threshold, enabled)：
+      - 风格化模式（音色设计/情感/编辑类）→ 宽松 INSTRUCT 阈值
+      - vibevoice/mossttsd 对话输出 → 剥说话人标签 + 宽松阈值
+      - AuK → 剥离英文模板前缀 + 宽松阈值
+      - 英文向引擎（tinyvoca/kitten2mini）→ 中文 ASR 必然误判，禁用校验
+    """
+    import re as _re
+    from backend.config import AUDIO_VERIFY_INSTRUCT_THRESHOLD
+
+    verify_text = text
+    threshold = None
+    enabled = None
+
+    if mode in ("voice_design", "design", "emotion", "freeform", "instruct",
+                "ip", "dialect", "semantic_edit", "acoustic_edit"):
+        threshold = AUDIO_VERIFY_INSTRUCT_THRESHOLD
+    if engine_key == "audiocpp_vibevoice":
+        # 播客输出带 "Speaker 1:" 标签，ASR 听不到标签 → 剥离后比对
+        verify_text = _re.sub(r"(?m)^\s*Speaker\s+\d+\s*:\s*", "", text)
+        threshold = AUDIO_VERIFY_INSTRUCT_THRESHOLD
+    elif engine_key == "audiocpp_mossttsd" and mode == "dialogue":
+        verify_text = _re.sub(r"\[S[12]\]\s*", "", text)
+        threshold = AUDIO_VERIFY_INSTRUCT_THRESHOLD
+    elif engine_key == "audiocpp_auk":
+        # AuK 输出带英文模板前缀 "Say the following with the same voice: ..."
+        verify_text = _re.sub(r'^Say the following with the same voice:\s*"?', '', text).rstrip('"')
+        threshold = AUDIO_VERIFY_INSTRUCT_THRESHOLD
+    elif engine_key in ("audiocpp_tinyvoca", "audiocpp_kitten2mini"):
+        # 英文向引擎：校验 ASR 是中文 WenetSpeech，英文输出必然相似度不足 → 禁用
+        enabled = False
+
+    return verify_text, threshold, enabled
+
+
 def verify_and_cleanup(audio_path: str, expected_text: str,
                        model_tag: str = "", threshold: float = None,
                        enabled: bool = None) -> str:
@@ -387,7 +427,9 @@ def verify_and_cleanup(audio_path: str, expected_text: str,
         audio_path, expected_text, threshold=threshold, enabled=enabled
     )
     if passed:
-        if reason not in ("disabled", "no_expected_text", "asr_error") and similarity >= 0:
+        # ASR 异常时 reason 形如 "asr_error:<异常类型>"，字面量 "asr_error" 永不命中，
+        # 改用前缀匹配覆盖真实格式；仍以 similarity>=0 屏蔽 ASR 异常（其 similarity 为 -1.0）。
+        if not reason.startswith("asr_error") and reason not in ("disabled", "no_expected_text") and similarity >= 0:
             system_logger.info(
                 f"【校验】{model_tag} 通过 | 相似度={similarity:.2f} | "
                 f"ASR='{asr_text}' | 期望='{expected_text[:30]}'"

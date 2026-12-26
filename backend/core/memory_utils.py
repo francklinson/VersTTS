@@ -7,12 +7,85 @@
 import gc
 import time
 import logging
-from typing import Optional
+import subprocess
+import re
+from typing import Optional, List, Dict
 from functools import wraps
 
 import torch
 
 from backend.logger_config import system_logger
+
+
+def get_gpu_hardware_info() -> Dict:
+    """通过 nvidia-smi 获取 GPU 硬件信息（不依赖 torch，不建立 CUDA context）。
+
+    用于启动时的硬件总览日志。与 get_gpu_memory_info() 的区别：
+    后者查的是 PyTorch 进程视角的 allocated/reserved（需 torch），此处查的是
+    系统级硬件信息（nvidia-smi），避免在仅做信息展示时触发 torch.cuda 初始化。
+
+    Returns:
+        dict: {
+            "available": bool,       # 是否检测到 GPU
+            "count": int,            # GPU 数量
+            "cuda_version": str,     # 驱动支持的 CUDA 版本
+            "driver_version": str,   # 驱动版本
+            "gpus": [                # 每张卡
+                {"name": str, "total_gb": float, "used_gb": float, "free_gb": float},
+                ...
+            ]
+        }
+    """
+    try:
+        # 各卡信息：name, memory.total, memory.used, memory.free, driver_version
+        gpu_out = subprocess.run(
+            ["nvidia-smi", "--query-gpu=name,memory.total,memory.used,memory.free,driver_version",
+             "--format=csv,noheader,nounits"],
+            capture_output=True, text=True, timeout=5,
+        )
+        if gpu_out.returncode != 0 or not gpu_out.stdout.strip():
+            return {"available": False, "count": 0, "gpus": []}
+
+        gpus = []
+        driver_version = ""
+        for line in gpu_out.stdout.strip().splitlines():
+            parts = [p.strip() for p in line.split(",")]
+            if len(parts) < 5:
+                continue
+            name, total_mb, used_mb, free_mb, driver_version = parts[:5]
+            try:
+                gpus.append({
+                    "name": name,
+                    "total_gb": float(total_mb) / 1024,
+                    "used_gb": float(used_mb) / 1024,
+                    "free_gb": float(free_mb) / 1024,
+                })
+            except ValueError:
+                continue
+
+        # CUDA 版本从 nvidia-smi 顶部摘要行解析（如 "CUDA Version: 13.1"）
+        cuda_version = ""
+        try:
+            top = subprocess.run(["nvidia-smi"], capture_output=True, text=True, timeout=5)
+            m = re.search(r"CUDA Version:\s*([\d.]+)", top.stdout)
+            if m:
+                cuda_version = m.group(1)
+        except Exception:
+            pass
+
+        return {
+            "available": len(gpus) > 0,
+            "count": len(gpus),
+            "cuda_version": cuda_version,
+            "driver_version": driver_version,
+            "gpus": gpus,
+        }
+    except FileNotFoundError:
+        # nvidia-smi 不存在
+        return {"available": False, "count": 0, "gpus": []}
+    except Exception as e:
+        system_logger.warning(f"【硬件信息】nvidia-smi 查询失败: {e}")
+        return {"available": False, "count": 0, "gpus": []}
 
 
 def cleanup_memory(force_gc: bool = True, empty_cache: bool = True, synchronize: bool = False):
@@ -83,22 +156,19 @@ def log_gpu_memory_usage(label: str = ""):
 
 def release_tensor(tensor, name: str = ""):
     """
-    安全释放PyTorch张量
-
-    Args:
-        tensor: 要释放的张量
-        name: 张量名称（用于日志）
+    协助释放 PyTorch 张量的引用（评审 2567602 #174 勘误：本函数**无法**
+    释放调用方仍持有的引用——`del` 只删除本函数的局部名绑定，调用方变量
+    不受影响；旧实现的 `tensor.cpu()` 还会额外制造一份 CPU 拷贝后丢弃。
+    真正的显存释放靠调用方 `del` 自己的引用 + purge_gpu_caches()。
+    本函数仅在调用方已放弃引用后做清理协同（含缓存清场），保留兼容签名。
     """
     if tensor is None:
         return
 
     try:
-        if isinstance(tensor, torch.Tensor):
-            # 移动到CPU以减少显存占用
-            if tensor.is_cuda:
-                tensor = tensor.cpu()
-            # 删除张量
-            del tensor
+        if isinstance(tensor, torch.Tensor) and tensor.is_cuda:
+            # 显式同步后再清缓存，确保调用方已释放的块进入可回收状态
+            torch.cuda.synchronize(tensor.device)
     except Exception as e:
         if name:
             system_logger.warning(f"【内存清理】释放张量 '{name}' 时出错: {e}")

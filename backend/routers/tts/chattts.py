@@ -3,14 +3,12 @@
 ChatTTS 路由
 """
 
-import os
 import time
 
 import torch
 from fastapi import APIRouter, Form, Request, HTTPException
 
 from backend.logger_config import OperationLogger, system_logger
-from backend.config import models
 from backend.core import preprocess_text_for_chattts, save_temp_audio, audio_to_base64, cleanup_memory, log_gpu_memory_usage
 from backend.engines import get_chattts_model
 from backend.models import TTSResponse

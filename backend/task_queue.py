@@ -19,6 +19,11 @@ import time
 
 from backend.logger_config import system_logger
 from backend.config import OUTPUTS_DIR
+from backend.event_bus import task_event_bus
+
+# 定时自动清理开关（模块级配置，从环境变量读取）。默认关闭：保留所有任务记录与音频文件，
+# 避免「记录在、文件没了」的撕裂，也避免误删用户想保留的历史。设 ENABLE_TASK_CLEANUP=1 启用。
+ENABLE_TASK_CLEANUP = os.environ.get("ENABLE_TASK_CLEANUP", "0") == "1"
 
 
 class ThreadSafeProgressUpdater:
@@ -102,7 +107,9 @@ class TaskRecord:
     batch_total: int = 0            # 批量生成总数
     batch_completed: int = 0        # 批量生成已完成数
     batch_results: Optional[List[Dict]] = None  # 批量生成结果列表
-    
+    gen_text: Optional[str] = None  # FireRedTTS3-Instruct 音色设计/语义编辑返回的 CoT 文本
+    result_meta: Optional[Dict[str, Any]] = None  # 处理器返回的附加元数据（duration/truncated 等，供前端展示）
+
     def to_dict(self) -> Dict:
         """转换为字典"""
         return asdict(self)
@@ -158,8 +165,70 @@ class TaskQueue:
         "qwen3tts": 1,    # 本地GPU模型，串行执行
         "omnivoice": 2,   # 独立HTTP服务，可有限并行
         "cosyvoice": 2,   # 独立HTTP服务，可有限并行
+        "fireredtts3": 2, # 独立HTTP服务，可有限并行
         "pilottts": 1,    # 本地GPU模型，串行执行
         "gptsovits": 1,   # 独立GPU服务，串行执行
+        "dotstts": 1,     # 本地GPU模型，串行执行
+        "fishspeech": 1,  # 单卡21GB显存、~4.5tok/s 重模型，_infer_lock 本就串行；
+                          # 并发2会两条挤一卡互相拖慢(单条23-60s)并致 /health 3s
+                          # 健康检查超时误报"服务未启动"，故降为1
+        "indextts": 1,    # 本地GPU模型，串行执行
+        "fireredtts": 1,  # 本地GPU模型，串行执行
+        "chattts": 1,     # 本地GPU模型，串行执行
+        "f5tts": 1,       # 本地GPU模型，串行执行
+        "openvoice": 1,   # 本地GPU模型，串行执行
+        "seedvc": 1,      # 独立GPU服务，推理线程锁串行（_infer_lock）；
+                          # 音声转换单条即可跑数十秒（30扩散步），无需并发
+        "meanvc": 1,      # 独立GPU服务，推理线程锁串行（_infer_lock）；
+                          # MeanFlow 两步推理很快但 ASR/SV 特征提取占大头，串行即可
+        "vevo": 1,        # 独立GPU服务，推理线程锁串行（_infer_lock）；
+                          # FMT 反扩散 32 步（12s 源约 2.8s 推理），单条数十秒内，串行即可
+        "sovits": 1,      # 独立GPU服务，推理线程锁串行（_infer_lock）；
+                          # 切片逐段推理（段数×~0.5s），训练期间该槽拒绝推理
+        "yue": 1,         # 独立GPU服务，推理线程锁串行（_infer_lock）；
+                          # 整首歌生成单条 30-60s，串行即可
+        "dasheng": 1,     # 独立GPU服务，推理线程锁串行（_infer_lock）；
+                          # 场景音频生成单条 10-30s，串行即可
+    }
+
+    # GPU 组映射：同组模型共享同一张物理 GPU，组内总并发受限以防 OOM。
+    # - "__local__"：主进程内加载的本地模型。它们都通过 CUDA_VISIBLE_DEVICES
+    #   被钉在主进程所在的那张卡（start_server.sh 的 MAIN_GPU）。运行时由
+    #   _get_model_gpu_group 解析为实际卡组 "gpu_{GPU_ID}"，组并发按该卡空闲
+    #   显存动态核定（见 _compute_local_group_concurrency）。
+    #   将来若主进程可见多卡、各引擎加载到不同 cuda:N，则不同引擎自动落入不同
+    #   卡组并行；同卡仍共享组并发上限防 OOM。
+    # - 各独立子服务独占一张卡（各自 *_GPU），互不影响，归入独立组（组并发=模型并发）。
+    # 未列出的模型默认归入 "__local__"（保守串行）。
+    MODEL_GPU_GROUP = {
+        # 本地引擎归 "__slot__"：运行时按 gpu_allocator 的槽位解析为
+        # gpu_{本地卡号} 组。不同槽位落到不同卡→不同组→跨卡并行；
+        # 同卡（同槽位）多引擎共享组并发=1，串行防 OOM。
+        "fireredtts": "__slot__", "chattts": "__slot__",
+        "f5tts": "__slot__", "openvoice": "__slot__",
+        # 独立子服务各占一张卡，各自独立组（组并发=模型并发）
+        "voxcpm": "voxcpm", "qwen3tts": "qwen3tts",
+        "dotstts": "dotstts", "indextts": "indextts",
+        "omnivoice": "omnivoice", "cosyvoice": "cosyvoice",
+        "pilottts": "pilottts", "gptsovits": "gptsovits",
+        "fishspeech": "fishspeech",
+        "seedvc": "seedvc",
+        "meanvc": "meanvc",
+        "vevo": "vevo",
+        "sovits": "sovits",
+        "yue": "yue",
+        "dasheng": "dasheng",
+        "acemusic": "acemusic",
+    }
+    # 各 GPU 组允许的最大并发数（可被环境变量 MAX_CONCURRENT_GROUP_<NAME> 覆盖）。
+    # 子服务组与其模型并发一致；本地卡组（gpu_N）并发=1（同卡多引擎串行防 OOM）。
+    DEFAULT_GROUP_CONCURRENCY = {
+        "voxcpm": 2, "qwen3tts": 2, "dotstts": 1, "indextts": 1,
+        "omnivoice": 2, "cosyvoice": 2, "pilottts": 1,
+        "gptsovits": 1, "fishspeech": 1, "seedvc": 1, "meanvc": 1, "vevo": 1, "sovits": 1,
+        "yue": 1,
+        "dasheng": 1,
+        "acemusic": 1,
     }
 
     def __init__(self, max_workers: int = 1, storage_dir: str = None):
@@ -196,12 +265,18 @@ class TaskQueue:
         # 模型状态跟踪
         self._model_states: Dict[str, ModelState] = {}
         self._model_concurrency: Dict[str, int] = {}
+        # GPU 组并发跟踪（防止主进程单卡上多个本地模型同时跑导致 OOM）
+        self._group_concurrency: Dict[str, int] = {}
         self._init_model_config()
 
         # 加载历史任务
         self._load_tasks()
 
         system_logger.info(f"【任务队列】初始化完成，存储目录: {self.storage_dir}")
+
+    def _slot_group(self, slot: int) -> str:
+        """槽位号 → GPU 组键。slot N 对应本地 cuda:N（由 CUDA_VISIBLE_DEVICES 重映射）。"""
+        return f"gpu_{slot}"
 
     def _init_model_config(self):
         """初始化模型并发配置"""
@@ -212,6 +287,59 @@ class TaskQueue:
             self._model_concurrency[model] = concurrency
             self._model_states[model] = ModelState(model)
             system_logger.info(f"【任务队列】模型 {model} 并发数: {concurrency}")
+        # 子服务组：从默认值/环境变量读取
+        for group, default_concurrency in self.DEFAULT_GROUP_CONCURRENCY.items():
+            env_key = f"MAX_CONCURRENT_GROUP_{group.upper()}"
+            self._group_concurrency[group] = int(os.environ.get(env_key, default_concurrency))
+            system_logger.info(f"【任务队列】GPU组 {group} 并发上限: {self._group_concurrency[group]}")
+        # 本地卡组：为每个出现的槽位卡初始化一个组，并发=1（同卡多引擎串行防 OOM）。
+        # 不同槽位卡各自独立组 → 跨卡并行。
+        try:
+            from backend.core.gpu_allocator import get_engine_slot, get_all_physical_gpus
+            # 遍历本地引擎，为它们的槽位建组
+            local_models = [m for m, g in self.MODEL_GPU_GROUP.items() if g == "__slot__"]
+            seen_slots = set()
+            # 循环外缓存一次物理卡列表，避免每个本地引擎重复触发 _init() 与列表复制
+            physical_gpus = get_all_physical_gpus()
+            for m in local_models:
+                slot = get_engine_slot(m)
+                if slot in seen_slots:
+                    continue
+                seen_slots.add(slot)
+                grp = self._slot_group(slot)
+                # 本地卡组并发默认 1；可用 MAX_CONCURRENT_GROUP_GPU_{N} 覆盖
+                env_key = f"MAX_CONCURRENT_GROUP_{grp.upper()}"
+                self._group_concurrency[grp] = int(os.environ.get(env_key, 1))
+                system_logger.info(
+                    f"【任务队列】本地卡组 {grp} 并发上限: {self._group_concurrency[grp]} "
+                    f"(物理卡: {physical_gpus[slot] if slot < len(physical_gpus) else '?'})"
+                )
+        except Exception as e:
+            system_logger.warning(f"【任务队列】初始化本地卡组失败，本地引擎将回退到默认组: {e}")
+            self._group_concurrency[self._slot_group(0)] = 1
+
+    def _get_model_gpu_group(self, model: str) -> str:
+        """
+        获取模型所属 GPU 组。
+        "__slot__" 本地引擎 → 按 gpu_allocator 槽位解析为 gpu_{本地卡号} 组；
+        子服务 → 其独立组名；未列出默认归槽位 0 的卡组（保守串行）。
+        """
+        grp = self.MODEL_GPU_GROUP.get(model, "__slot__")
+        if grp == "__slot__":
+            try:
+                from backend.core.gpu_allocator import get_engine_slot
+                return self._slot_group(get_engine_slot(model))
+            except Exception:
+                return self._slot_group(0)
+        return grp
+
+    def _get_group_running_count(self, group: str) -> int:
+        """获取指定 GPU 组当前运行中的任务数"""
+        count = 0
+        for task in self.processing_tasks.values():
+            if self._get_model_gpu_group(task.model) == group:
+                count += 1
+        return count
 
     def get_model_state(self, model: str) -> Optional[ModelState]:
         """获取模型状态"""
@@ -232,6 +360,12 @@ class TaskQueue:
     def _get_pending_count(self) -> int:
         """获取等待中的任务数量"""
         return len(self._pending_list)
+
+    @property
+    def pending_count(self) -> int:
+        """等待任务数（公开只读；lifespan 据此决定重启后是否启动 worker，
+        不直接访问私有 _pending_list——评审 2567602 #280）"""
+        return len(self._pending_list)
     
     def _pop_next_task(self) -> Optional[TaskRecord]:
         """弹出优先级最高的任务"""
@@ -249,7 +383,14 @@ class TaskQueue:
         self._pending_list.sort(key=lambda x: (x[0], x[1]))
     
     def _load_tasks(self):
-        """从磁盘加载历史任务"""
+        """从磁盘加载历史任务（纯加载，不修改任何任务状态）。
+
+        注意：本方法在 TaskQueue 构造时（即 backend.task_queue 模块 import 时）执行，
+        此时 uvicorn 尚未 bind 端口。任何一次失败的启动（如端口被占导致 bind 失败、
+        或被人裸拉第二个进程）都会走到这里。若在此处就把 processing 任务改成 failed，
+        会误杀仍在第一个进程里运行的任务。故此处只读不写，状态恢复延迟到
+        recover_interrupted_tasks()，由 lifespan startup（bind 成功后）显式调用。
+        """
         try:
             for filename in os.listdir(self.storage_dir):
                 if filename.endswith('.json'):
@@ -261,10 +402,50 @@ class TaskQueue:
                             self.tasks[task.task_id] = task
                     except Exception as e:
                         system_logger.warning(f"【任务队列】加载任务失败 {filename}: {e}")
-            
+
             system_logger.info(f"【任务队列】加载了 {len(self.tasks)} 个历史任务")
         except Exception as e:
             system_logger.error(f"【任务队列】加载任务出错: {e}")
+
+    def recover_interrupted_tasks(self):
+        """恢复上一轮运行中被中断的任务（processing → failed）。
+
+        必须且只能在应用真正启动成功（bind 端口、获得单实例锁）之后调用——
+        即 lifespan startup 里。这样失败的启动进程不会跑到这里，也就不会误杀
+        仍在其他进程中运行的任务。
+        """
+        try:
+            recovered = 0
+            for task in list(self.tasks.values()):
+                if task.status == TaskStatus.PROCESSING.value:
+                    # 上一轮运行中被中断（服务重启/崩溃）的任务仍停在 processing，
+                    # 但其执行协程已不存在，不会被任何 worker 继续处理，会永久卡住。
+                    # 此时本进程已是唯一合法实例，可安全标记为 failed，使其可删除/重试。
+                    task.status = TaskStatus.FAILED.value
+                    task.error_message = "任务执行被中断（服务重启），已自动标记为失败，可重试"
+                    task.completed_at = datetime.now().isoformat()
+                    self._save_task(task)
+                    recovered += 1
+                    system_logger.warning(
+                        f"【任务队列】恢复中断任务: {task.task_id} processing->failed "
+                        f"(batch {task.batch_completed}/{task.batch_total})"
+                    )
+            if recovered:
+                system_logger.info(f"【任务队列】恢复 {recovered} 个中断任务")
+
+            # queued 任务在进程重启后会丢失内存队列位置（_pending_list 不持久化），
+            # 此处重新入队使其继续被调度；保持原有提交优先级与提交顺序。
+            requeued = 0
+            for task in sorted(self.tasks.values(), key=lambda t: t.task_id):
+                if task.status == TaskStatus.QUEUED.value:
+                    self._add_pending_task(task.priority, task.created_at, task)
+                    requeued += 1
+                    system_logger.info(
+                        f"【任务队列】重启后重新入队: {task.task_id} [模型={task.model}]")
+            if requeued:
+                system_logger.info(f"【任务队列】重新入队 {requeued} 个排队中任务")
+        except Exception as e:
+            system_logger.error(f"【任务队列】恢复中断任务出错: {e}")
     
     def _save_task(self, task: TaskRecord):
         """保存任务到磁盘（原子写入：先写临时文件，再 rename）"""
@@ -341,11 +522,18 @@ class TaskQueue:
         self._queue_event.set()
         
         system_logger.info(f"【任务队列】任务已提交: {task_id} | 用户: {user_id} | 模型: {model} | 优先级: {priority}")
-        
+
+        # 广播 submitted 事件（SSE 实时通知前端新任务入队）
+        task_event_bus.publish({
+            "event": "submitted",
+            "task_id": task_id,
+            "data": {"model": model, "mode": mode, "status": task.status}
+        })
+
         # 确保工作线程在运行
         if not self._running:
             await self.start()
-        
+
         return task
     
     async def start(self):
@@ -358,6 +546,8 @@ class TaskQueue:
         try:
             loop = asyncio.get_running_loop()
             progress_updater.set_loop(loop)
+            # 同步设置事件总线的事件循环（SSE 实时通知用）
+            task_event_bus.set_loop(loop)
         except RuntimeError:
             pass
 
@@ -417,6 +607,12 @@ class TaskQueue:
             # 每完成5个或全部完成时保存
             if completed % 5 == 0 or completed == total:
                 self._save_task(task)
+            # 广播 progress 事件（SSE 实时更新批量进度条）
+            task_event_bus.publish({
+                "event": "progress",
+                "task_id": task_id,
+                "data": {"completed": completed, "total": total, "progress": task.progress}
+            })
         else:
             system_logger.warning(f"【进度更新】跳过 {task_id}: task={'存在' if task else '不存在'} status={task.status if task else 'N/A'}")
 
@@ -435,21 +631,27 @@ class TaskQueue:
 
                 # 获取当前各模型运行中的任务数
                 running_models = {}
+                # 同时统计各 GPU 组运行中的任务数（防止主进程单卡多模型并发 OOM）
+                running_groups = {}
                 for tid, t in list(self.processing_tasks.items()):
                     running_models[t.model] = running_models.get(t.model, 0) + 1
+                    grp = self._get_model_gpu_group(t.model)
+                    running_groups[grp] = running_groups.get(grp, 0) + 1
 
                 # 调试日志
                 if self._pending_list:
                     pending_models = [t.model for (_, _, t) in self._pending_list]
-                    system_logger.info(f"【任务队列】调试: running_models={running_models}, pending={pending_models}")
+                    system_logger.info(f"【任务队列】调试: running_models={running_models}, running_groups={running_groups}, pending={pending_models}")
 
-                # 一次性收集所有可执行的任务（检查每个模型的并发限制）
+                # 一次性收集所有可执行的任务（检查模型级与 GPU 组级并发限制）
                 tasks_to_dispatch = []
                 async with self._lock:
                     # 遍历 pending_list 找到所有可执行的任务
                     remaining = []
                     # 跟踪每个模型在本次派发中已分配的任务数
                     model_dispatch_count = {}
+                    # 跟踪每个 GPU 组在本次派发中已分配的任务数
+                    group_dispatch_count = {}
 
                     while self._pending_list:
                         item = heapq.heappop(self._pending_list)
@@ -461,14 +663,28 @@ class TaskQueue:
                         currently_running = running_models.get(model, 0)
                         already_dispatched = model_dispatch_count.get(model, 0)
 
-                        # 检查是否还可以派发该模型的任务
-                        if currently_running + already_dispatched < max_concurrent:
+                        # 获取该模型所属 GPU 组的并发限制
+                        grp = self._get_model_gpu_group(model)
+                        max_group_concurrent = self._group_concurrency.get(grp, 1)
+                        group_running = running_groups.get(grp, 0)
+                        group_dispatched = group_dispatch_count.get(grp, 0)
+
+                        # 同时满足模型级与 GPU 组级并发限制才可派发
+                        model_ok = currently_running + already_dispatched < max_concurrent
+                        group_ok = group_running + group_dispatched < max_group_concurrent
+                        if model_ok and group_ok:
                             tasks_to_dispatch.append(candidate)
                             model_dispatch_count[model] = already_dispatched + 1
-                            system_logger.info(f"【任务队列】调试: 选中任务 {candidate.task_id} [模型={model}, 并发={currently_running + already_dispatched + 1}/{max_concurrent}]")
+                            group_dispatch_count[grp] = group_dispatched + 1
+                            system_logger.info(f"【任务队列】调试: 选中任务 {candidate.task_id} [模型={model}, 模型并发={currently_running + already_dispatched + 1}/{max_concurrent}, GPU组={grp} {group_running + group_dispatched + 1}/{max_group_concurrent}]")
                         else:
                             remaining.append(item)
-                            system_logger.info(f"【任务队列】调试: 跳过任务 {candidate.task_id} [模型={model}] - 已达并发限制({max_concurrent})")
+                            reason = []
+                            if not model_ok:
+                                reason.append(f"模型并发限制({max_concurrent})")
+                            if not group_ok:
+                                reason.append(f"GPU组{grp}并发限制({max_group_concurrent})")
+                            system_logger.info(f"【任务队列】调试: 跳过任务 {candidate.task_id} [模型={model}] - {'/'.join(reason)}")
 
                     # 把剩下的放回去
                     for item in remaining:
@@ -531,6 +747,16 @@ class TaskQueue:
             system_logger.info(f"【任务队列】任务已被取消，跳过执行: {task.task_id}")
             async with self._lock:
                 self.processing_tasks.pop(task.task_id, None)
+                # 评审复检阻断项 3：早退路径同样要清理 _active_tasks（731 行无条件写入）
+                self._active_tasks.pop(task.task_id, None)
+            self._save_task(task)
+            # 广播终态事件（与 finally 同语义，前端 SSE 才能感知 cancelled）
+            task_event_bus.publish({
+                "event": TaskStatus.CANCELLED.value,
+                "task_id": task.task_id,
+                "data": {"model": task.model, "mode": task.mode,
+                         "status": TaskStatus.CANCELLED.value},
+            })
             # 恢复模型状态
             model_state = self._model_states.get(task.model)
             if model_state:
@@ -542,7 +768,19 @@ class TaskQueue:
             task.status = TaskStatus.FAILED.value
             task.error_message = f"未找到模型 {task.model} 的处理器"
             task.completed_at = datetime.now().isoformat()
+            async with self._lock:
+                self.processing_tasks.pop(task.task_id, None)
+                # 评审复检阻断项 3：同上，清理 asyncio.Task 句柄
+                self._active_tasks.pop(task.task_id, None)
             self._save_task(task)
+            # 广播终态事件（failed），前端 SSE 才能感知而非只能轮询发现
+            task_event_bus.publish({
+                "event": task.status,
+                "task_id": task.task_id,
+                "data": {"model": task.model, "mode": task.mode,
+                         "status": task.status,
+                         "error_message": task.error_message},
+            })
             # 更新模型状态
             model_state = self._model_states.get(task.model)
             if model_state:
@@ -557,6 +795,12 @@ class TaskQueue:
         async with self._lock:
             self.processing_tasks[task.task_id] = task
         self._save_task(task)
+        # 广播 processing 事件
+        task_event_bus.publish({
+            "event": "processing",
+            "task_id": task.task_id,
+            "data": {"model": task.model, "mode": task.mode, "started_at": task.started_at}
+        })
 
         system_logger.info(f"【任务队列】开始执行任务: {task.task_id} [模型={task.model}, 模式={task.mode}]")
 
@@ -581,6 +825,12 @@ class TaskQueue:
             task.audio_file = result.get('audio_file')
             task.audio_url = result.get('audio_url')
             task.batch_results = result.get('batch_results')
+            task.gen_text = result.get('gen_text')
+            # 附加元数据（duration/truncated/sample_rate 等）——处理器可返回任意展示字段
+            meta = {k: v for k, v in result.items()
+                    if k not in ('audio_file', 'audio_url', 'batch_results', 'gen_text')}
+            if meta:
+                task.result_meta = meta
             task.progress = 100
             task.completed_at = datetime.now().isoformat()
             success = True
@@ -588,19 +838,44 @@ class TaskQueue:
             system_logger.info(f"【任务队列】任务完成: {task.task_id} | 文件: {task.audio_file}")
 
         except asyncio.TimeoutError:
-            task.status = TaskStatus.FAILED.value
+            # 注意：asyncio.wait_for 触发的任务级超时，elapsed 必然接近 timeout。
+            # 但下游子服务（aiohttp 健康检查 / HTTP 调用）的 TimeoutError 也会冒泡到这里，
+            # 若直接套用"任务执行超时（{timeout}秒）"文案会严重误导——实际只跑了几秒。
+            # 故先校验已执行时长：远小于 timeout 说明是下游超时，转走通用失败分支透出真实原因。
             batch_count = (task.params or {}).get('batch_count', 1)
             elapsed = time.time() - start_time
-            task.error_message = f"任务执行超时（{timeout}秒）"
-            task.completed_at = datetime.now().isoformat()
-            # 超时诊断：打印已执行时长、进度、启动时间，定位时间黑洞
             batch_total = getattr(task, 'batch_total', 0) or 0
             batch_completed = getattr(task, 'batch_completed', 0) or 0
-            system_logger.error(
-                f"【任务队列】任务超时 {task.task_id} | 模型={task.model} 模式={task.mode} "
-                f"批量={batch_count} 超时={timeout}s 已执行={elapsed:.1f}s "
-                f"进度={batch_completed}/{batch_total} started_at={task.started_at}"
-            )
+
+            if elapsed < timeout * 0.5:
+                # 非任务级超时：下游子服务抛出的 TimeoutError，按普通失败处理
+                task.status = TaskStatus.FAILED.value
+                task.error_message = (
+                    f"下游服务响应超时（已执行 {elapsed:.1f}s，未达任务超时 {timeout}s）。"
+                    f"可能是子服务未启动或无响应，请检查对应 TTS 服务状态。"
+                )
+                task.completed_at = datetime.now().isoformat()
+                system_logger.error(
+                    f"【任务队列】下游超时（非任务级） {task.task_id} | 模型={task.model} 模式={task.mode} "
+                    f"超时阈值={timeout}s 实际执行={elapsed:.1f}s "
+                    f"进度={batch_completed}/{batch_total} started_at={task.started_at}"
+                )
+            else:
+                task.status = TaskStatus.FAILED.value
+                # 文案带上实际已执行时长，避免在边界情形（下游接近预算 50% 后才超时）
+                # 下被误读为「真正跑满 timeout」——启发式判断无法 100% 区分两类超时，
+                # 至少让展示出的失败原因反映真实耗时，便于排查真实下游故障。
+                task.error_message = (
+                    f"任务执行超时（阈值 {timeout}s，已执行 {elapsed:.1f}s）。"
+                    f"若耗时远小于阈值，可能是下游子服务无响应，请检查对应 TTS 服务状态。"
+                )
+                task.completed_at = datetime.now().isoformat()
+                # 超时诊断：打印已执行时长、进度、启动时间，定位时间黑洞
+                system_logger.error(
+                    f"【任务队列】任务超时 {task.task_id} | 模型={task.model} 模式={task.mode} "
+                    f"批量={batch_count} 超时={timeout}s 已执行={elapsed:.1f}s "
+                    f"进度={batch_completed}/{batch_total} started_at={task.started_at}"
+                )
         except asyncio.CancelledError:
             task.status = TaskStatus.CANCELLED.value
             task.error_message = "任务已被取消"
@@ -640,6 +915,26 @@ class TaskQueue:
                 # 清理 asyncio.Task 句柄
                 self._active_tasks.pop(task.task_id, None)
             self._save_task(task)
+            # 广播终态事件（completed/failed/cancelled），前端据 SSE 局部刷新
+            task_event_bus.publish({
+                "event": task.status,  # completed | failed | cancelled
+                "task_id": task.task_id,
+                "data": {
+                    "model": task.model,
+                    "mode": task.mode,
+                    "status": task.status,
+                    "audio_url": task.audio_url,
+                    "error_message": task.error_message,
+                    "error_code": task.error_code,
+                    "progress": task.progress,
+                    "batch_total": task.batch_total,
+                    "batch_completed": task.batch_completed,
+                    "batch_results": task.batch_results,
+                    "completed_at": task.completed_at,
+                    "execution_time": round(execution_time, 2),
+                    "gen_text": task.gen_text,
+                }
+            })
             # 更新模型状态
             model_state = self._model_states.get(task.model)
             if model_state:
@@ -670,7 +965,67 @@ class TaskQueue:
         "gptsovits": 30,  # 子服务串行（GPU，信号量并发=1）
         "omnivoice": 15,  # 子服务并发=2 → 30/2
         "cosyvoice": 15,  # 子服务并发=2 → 30/2
+        "fireredtts3": 30, # 含懒加载首响应(~10-20s)+推理，按30s/条留余量
+        # Fish-Speech Dual-AR 单条推理约 42-46s（4.5 tok/s，44.1kHz 高保真），
+        # 远高于其它模型 30s/条预算，按 60s/条留余量，避免批量任务被误判超时。
+        "fishspeech": 60,
+        # Seed-VC 音声转换：单条推理 RTF 随源音频时长变化（12s 源约 8s 推理），
+        # 加上懒加载首响应 ~15s，按 30s/条留余量
+        "seedvc": 30,
+        # MeanVC 音声转换：MeanFlow 推理很快（12s 源约 1s），但 ASR 流式特征
+        # 提取与懒加载首响应 ~20s 占大头，按 30s/条留余量
+        "meanvc": 30,
+        # Vevo 音声转换：FMT 反扩散 RTF≈0.23（12s 源约 2.8s），懒加载首响应
+        # ~15s，按 30s/条留余量
+        "vevo": 30,
+        # so-vits-svc 歌声转换：切片逐段推理（段数×~0.5s），懒加载首响应
+        # ~20s（contentvec+主模型），按 30s/条留余量
+        "sovits": 30,
+        # YuE2 歌曲生成：整首歌 AR+NAR 一体化生成（~46-70s 歌曲单条 20-40s），
+        # 懒加载首响应 ~15s，按 90s/条留余量
+        "yue": 90,
+        # Dasheng-AudioGen 场景音频：DiT 去噪 25 步生成秒级音频（单条 10-30s），
+        # 懒加载首响应 ~60s（8.7GB 权重），按 60s/条留余量
+        "dasheng": 60,
+        # Faster CosyVoice：vLLM 生成极快（RTFx 8+，单条秒级），但冷启动
+        # 全量加载 ~150s（vLLM + token2wav），首条按 240s 留余量，
+        # 后续条走常驻；批量条数多时冷启动费被均摊
+        "fcosyvoice": 240,
+        # Breeze TTS 2：qwen 系推理较慢，单条 20-60s，按 60s/条留余量
+        "breeze": 60,
+        # Drama3：fish 系对白生成，单条 10-30s，按 45s/条留余量
+        "drama3": 45,
+        # Ming-3.0-TTS：单条 10-25s（懒加载首响应 ~20s），按 45s/条留余量
+        "mingtts": 45,
+        # ACE-Music 歌曲生成：ABC 乐谱阶段是瓶颈（~5 tok/s），45s 歌全流程
+        # ~110s、75s 歌 ~240s、300s 歌 ~15min（近似线性），叠加懒加载冷启动
+        # ~6 分钟。评审 2567603 #979 高危：handler 内层 ClientTimeout =
+        # duration*4+900，duration 上限 600 → 内层最长 3300s；外层预算
+        # BASE + batch_count × per_unit 必须始终大于内层（见 _audiocpp_per_unit
+        # 的同一约束），2700 会让 duration>480s 的长歌被外层误杀。
+        # 3300 - 120 = 3180 恰好相等仍会同时触发，取 3240 留 60s 余量。
+        "acemusic": 3240,
     }
+
+    @classmethod
+    def _audiocpp_per_unit(cls, model: str) -> Optional[int]:
+        """audio.cpp 引擎族的超时查表。
+
+        28 个 speech 引擎共用 8390 单服务，批量串行逐条转发（每条独立
+        ClientTimeout=1200s 覆盖懒加载冷启动）；VC/音乐/音效 8 个引擎走
+        /v1/tasks/run，单条即可能数分钟（音乐生成实测 2-5 分钟）。
+        约束：外层预算 BASE + batch_count × per_unit 必须始终大于内层
+        ClientTimeout(1200s)，否则内层永远等不到、任务被外层误杀
+        （P1-9 修复初版的 120s/条就被单测抓住过：batch=1 只有 240s）。
+        """
+        from backend.task_handlers import AUDIOCPP_MODEL_MAP, AUDIOCPP_TASK_MODEL_MAP
+        if model in AUDIOCPP_MODEL_MAP:
+            # 单条 120 + 1080 = 1200s 恰好等于内层上限，批量按条线性放大
+            return 1080
+        if model in AUDIOCPP_TASK_MODEL_MAP:
+            # 音乐/音效生成动辄 2-5 分钟且含大模型懒加载，预算须覆盖满内层 1200s
+            return 1080
+        return None
     _TASK_TIMEOUT_DEFAULT_PER_UNIT = 30  # 未知模型的兜底
 
     def _compute_task_timeout(self, task: TaskRecord) -> float:
@@ -683,8 +1038,11 @@ class TaskQueue:
         batch_count = int((task.params or {}).get('batch_count', 1) or 1)
         if batch_count < 1:
             batch_count = 1
-        per_unit = self._TASK_TIMEOUT_PER_UNIT.get(
-            task.model, self._TASK_TIMEOUT_DEFAULT_PER_UNIT)
+        per_unit = self._TASK_TIMEOUT_PER_UNIT.get(task.model)
+        if per_unit is None:
+            per_unit = self._audiocpp_per_unit(task.model)
+        if per_unit is None:
+            per_unit = self._TASK_TIMEOUT_DEFAULT_PER_UNIT
         return float(self._TASK_TIMEOUT_BASE + batch_count * per_unit)
 
     def get_task(self, task_id: str) -> Optional[TaskRecord]:
@@ -726,7 +1084,8 @@ class TaskQueue:
         status: Optional[str] = None,
         limit: int = 50,
         offset: int = 0,
-        model: Optional[str] = None
+        model: Optional[str] = None,
+        user_id: Optional[str] = None
     ) -> List[TaskRecord]:
         """
         获取所有用户的任务列表（多用户共享视图）。
@@ -740,9 +1099,12 @@ class TaskQueue:
             limit: 返回数量限制
             offset: 偏移量（分页，从第 offset 条开始取 limit 条）
             model: 算法/模型筛选（可选）
+            user_id: 仅返回该用户的任务（"我的任务"筛选，可选）
         """
         all_tasks = list(self.tasks.values())
 
+        if user_id:
+            all_tasks = [t for t in all_tasks if t.user_id == user_id]
         if status:
             all_tasks = [t for t in all_tasks if t.status == status]
         if model:
@@ -753,21 +1115,25 @@ class TaskQueue:
 
         return all_tasks[offset:offset + limit]
 
-    def count_all_tasks(self, status: Optional[str] = None, model: Optional[str] = None) -> int:
+    def count_all_tasks(self, status: Optional[str] = None, model: Optional[str] = None, user_id: Optional[str] = None) -> int:
         """返回符合筛选条件的任务总数（分页前），供前端翻页计算。"""
         tasks = self.tasks.values()
+        if user_id:
+            tasks = [t for t in tasks if t.user_id == user_id]
         if model:
             tasks = [t for t in tasks if t.model == model]
         if not status:
-            return len(list(tasks)) if model else len(self.tasks)
+            return len(list(tasks)) if (model or user_id) else len(self.tasks)
         return sum(1 for t in tasks if t.status == status)
 
-    def status_counts_all(self, model: Optional[str] = None) -> Dict[str, int]:
-        """返回各状态的全量任务计数（忽略分页与状态筛选，仅受 model 筛选影响）。
+    def status_counts_all(self, model: Optional[str] = None, user_id: Optional[str] = None) -> Dict[str, int]:
+        """返回各状态的全量任务计数（忽略分页与状态筛选，仅受 model/user_id 筛选影响）。
         供任务页统计栏显示稳定的各状态总数。"""
         counts = {"queued": 0, "processing": 0, "completed": 0, "failed": 0, "cancelled": 0, "retried": 0}
         for t in self.tasks.values():
             if model and t.model != model:
+                continue
+            if user_id and t.user_id != user_id:
                 continue
             if t.status in counts:
                 counts[t.status] += 1
@@ -802,19 +1168,20 @@ class TaskQueue:
             "model_concurrency": self._model_concurrency
         }
     
-    async def cancel_task(self, task_id: str, user_id: str) -> bool:
+    async def cancel_task(self, task_id: str, user_id: str, is_admin: bool = False) -> bool:
         """
         取消任务
-        
+
         Args:
             task_id: 任务ID
             user_id: 用户ID（用于权限验证）
-            
+            is_admin: 管理员可取消任意用户的任务
+
         Returns:
             bool: 是否成功取消
         """
         task = self.tasks.get(task_id)
-        if not task or task.user_id != user_id:
+        if not task or (not is_admin and task.user_id != user_id):
             return False
         
         if task.status in [TaskStatus.COMPLETED.value, TaskStatus.FAILED.value, TaskStatus.CANCELLED.value]:
@@ -840,12 +1207,18 @@ class TaskQueue:
         task.status = TaskStatus.CANCELLED.value
         task.completed_at = datetime.now().isoformat()
         self._save_task(task)
-        
+
         system_logger.info(f"【任务队列】任务已取消: {task_id}")
+        # 广播 cancelled 事件（队列中取消的分支；运行中取消由 _execute_task finally 广播）
+        task_event_bus.publish({
+            "event": "cancelled",
+            "task_id": task_id,
+            "data": {"status": task.status, "completed_at": task.completed_at}
+        })
         return True
     
     def _delete_task_files(self, task: "TaskRecord"):
-        """删除任务关联的磁盘文件：任务记录 json + 音频文件（含批量结果的各段音频）。
+        """删除任务关联的磁盘文件：任务记录 json + 音频文件（含批量结果的各段音频与 zip 包）。
 
         供 delete_task（手动删单条）与 cleanup_old_tasks（手动批量清理接口）
         共用，保证「删任务记录必连带删音频」的联动一致性，避免出现
@@ -861,17 +1234,31 @@ class TaskQueue:
             except Exception as e:
                 system_logger.warning(f"【任务队列】删除任务记录失败 {filepath}: {e}")
 
-        # 2. 收集要删除的音频文件
+        # 2. 收集要删除的音频文件（统一解析为磁盘绝对路径）
         files_to_delete = []
         if task.audio_file:
             files_to_delete.append(task.audio_file)
-        # 批量任务：级联删除 batch_results 中的单个音频文件
+        # 批量任务：级联删除 batch_results 中的各段原始音频。
+        # batch_results 条目字段名因生成版本而异：
+        #   - 现行格式: {"url": "/audio/xxx.wav", "filename": "xxx.wav"}
+        #   - 旧格式/单条: {"audio_file": "<绝对路径>", "audio_url": "/audio/xxx.wav"}
+        # url / audio_url 是相对 URL（/audio/<filename>），需映射回 OUTPUTS_DIR 才能删除磁盘文件。
         if getattr(task, 'batch_results', None):
             for item in task.batch_results:
-                if isinstance(item, dict):
-                    audio = item.get('audio_file') or item.get('audio_url')
-                    if audio:
-                        files_to_delete.append(audio)
+                if not isinstance(item, dict):
+                    continue
+                disk = item.get('audio_file')  # 绝对路径（优先）
+                if disk:
+                    files_to_delete.append(disk)
+                    continue
+                # 退而用文件名拼绝对路径：优先 filename，否则从 url/audio_url 中取末段
+                fname = item.get('filename')
+                if not fname:
+                    url = item.get('url') or item.get('audio_url')
+                    if url:
+                        fname = url.rsplit('/', 1)[-1]
+                if fname:
+                    files_to_delete.append(os.path.join(OUTPUTS_DIR, fname))
 
         # 3. 逐个删除音频文件
         for fpath in files_to_delete:
@@ -884,17 +1271,19 @@ class TaskQueue:
             except Exception as e:
                 system_logger.warning(f"【任务队列】删除音频文件失败 {fpath}: {e}")
 
-    async def delete_task(self, task_id: str, user_id: str) -> bool:
+    async def delete_task(self, task_id: str, user_id: str, is_admin: bool = False) -> bool:
         """
         删除任务记录
 
         权限规则：
+        - 管理员：可删任意任务
         - 失败类终态（failed/cancelled/retried）：任何人可删（避免跨用户残留任务占位）
         - 其他状态（queued/processing/completed）：仅本人可删
 
         Args:
             task_id: 任务ID
             user_id: 用户ID（用于权限验证）
+            is_admin: 管理员可删任意用户的任务
 
         Returns:
             bool: 是否成功删除
@@ -903,15 +1292,19 @@ class TaskQueue:
         if not task:
             return False
 
-        # 失败类终态：放开 user_id 校验，任何人可删
-        public_deletable = task.status in (
-            TaskStatus.FAILED.value,
-            TaskStatus.CANCELLED.value,
-            TaskStatus.RETRIED.value,
-        )
-        # 其他状态：仅本人可删
-        if not public_deletable and task.user_id != user_id:
-            return False
+        # 管理员直接放行
+        if is_admin:
+            pass  # 跳过下列归属校验
+        else:
+            # 失败类终态：放开 user_id 校验，任何人可删
+            public_deletable = task.status in (
+                TaskStatus.FAILED.value,
+                TaskStatus.CANCELLED.value,
+                TaskStatus.RETRIED.value,
+            )
+            # 其他状态：仅本人可删
+            if not public_deletable and task.user_id != user_id:
+                return False
         
         # 如果任务还在等待中，先从等待列表移除
         if task.status == TaskStatus.QUEUED.value:
@@ -934,19 +1327,44 @@ class TaskQueue:
         system_logger.info(f"【任务队列】任务已删除: {task_id}")
         return True
     
+    def cleanup_failed_tasks(self) -> int:
+        """
+        清理所有失败类终态任务（failed/cancelled/retried），返回删除数量。
+
+        与 delete_task 的权限规则一致：失败类终态任何人可删（避免跨用户残留任务占位），
+        故此处不做 user_id 过滤；任务记录与音频文件联动删除（见 _delete_task_files）。
+        """
+        removable_statuses = (
+            TaskStatus.FAILED.value,
+            TaskStatus.CANCELLED.value,
+            TaskStatus.RETRIED.value,
+        )
+        removed_count = 0
+
+        for task_id, task in list(self.tasks.items()):
+            if task.status in removable_statuses:
+                try:
+                    self._delete_task_files(task)
+                    del self.tasks[task_id]
+                    removed_count += 1
+                except Exception as e:
+                    system_logger.warning(f"【任务队列】清理失败任务出错 {task_id}: {e}")
+
+        if removed_count > 0:
+            system_logger.info(f"【任务队列】批量清理了 {removed_count} 个失败类终态任务（含音频）")
+        return removed_count
+
     async def start_cleanup_scheduler(self, interval_hours: int = 24):
         """
         启动定时清理任务（默认关闭）。
 
         默认不自动清理任务记录/音频文件，避免「记录在、文件没了」的撕裂，
-        也避免误删用户想保留的历史。如需恢复每 24h 自动清理 7 天前任务记录，
-        将 ENABLE_TASK_CLEANUP 改为 True（注意：自动清理只删任务记录，
-        不联动删音频，可能产生孤儿音频文件）。
+        也避免误删用户想保留的历史。如需启用，设环境变量 ENABLE_TASK_CLEANUP=1
+        （注意：自动清理只删任务记录，不联动删音频，可能产生孤儿音频文件）。
 
         Args:
             interval_hours: 清理间隔（小时）
         """
-        ENABLE_TASK_CLEANUP = False
         if not ENABLE_TASK_CLEANUP:
             system_logger.info("【任务队列】定时清理已禁用（保留所有任务记录与音频文件）")
             return
@@ -970,7 +1388,7 @@ class TaskQueue:
 
         删除指定天数前的任务记录，并联动删除其音频文件（含批量结果各段），
         保证「删记录必删音频」，避免撕裂。默认定时调度已关闭（见
-        start_cleanup_scheduler 的 ENABLE_TASK_CLEANUP），此函数不再被自动调用。
+        start_cleanup_scheduler 与模块级 ENABLE_TASK_CLEANUP），此函数不再被自动调用。
 
         Args:
             days: 保留天数

@@ -4,6 +4,7 @@ Fish-Speech 路由
 通过独立服务调用 Fish-Speech (Dual-AR 架构, 80+语言)
 """
 
+import asyncio
 import os
 import time
 from typing import Optional
@@ -65,7 +66,7 @@ async def tts_fishspeech(
 
     try:
         # 检查独立服务状态
-        if not _check_fishspeech_service():
+        if not await asyncio.to_thread(_check_fishspeech_service):
             system_logger.error("【Fish-Speech】独立服务不可用")
             raise HTTPException(
                 status_code=503,
@@ -117,7 +118,7 @@ async def tts_fishspeech(
         # 转发到独立服务
         system_logger.info(f"【Fish-Speech】转发请求到: {FISHSPEECH_SERVICE_URL}")
         gen_start = time.time()
-        response = requests.post(FISHSPEECH_SERVICE_URL, data=form_data, timeout=180)
+        response = await asyncio.to_thread(requests.post, FISHSPEECH_SERVICE_URL, data=form_data, timeout=180)
         gen_duration = time.time() - gen_start
 
         if response.status_code not in (200, 201):

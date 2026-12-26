@@ -32,11 +32,19 @@ except (ImportError, AttributeError):
 
 os.makedirs(LOG_DIR, exist_ok=True)
 
+# 分层日志目录：主进程日志与子服务日志分开放，便于查看与清理
+MAIN_LOG_DIR = os.path.join(LOG_DIR, 'main')
+SERVICES_LOG_DIR = os.path.join(LOG_DIR, 'services')
+os.makedirs(MAIN_LOG_DIR, exist_ok=True)
+os.makedirs(SERVICES_LOG_DIR, exist_ok=True)
+
 # 日志文件路径 - 简化为2个核心日志
-# 1. app.log: 应用日志 (系统 + 操作)
-# 2. audit.log: 审计日志 (安全相关)
-APP_LOG = os.path.join(LOG_DIR, 'app.log')
-AUDIT_LOG = os.path.join(LOG_DIR, 'audit.log')
+# 1. main/app.log: 应用日志 (系统 + 操作 + uvicorn 错误日志)
+# 2. main/audit.log: 审计日志 (安全相关)
+# 3. main/access.log: uvicorn 访问日志（独立文件，避免与 app.log 上多个 RotatingFileHandler 竞争轮转）
+APP_LOG = os.path.join(MAIN_LOG_DIR, 'app.log')
+AUDIT_LOG = os.path.join(MAIN_LOG_DIR, 'audit.log')
+ACCESS_LOG = os.path.join(MAIN_LOG_DIR, 'access.log')
 
 # 日志格式
 DETAILED_FORMATTER = logging.Formatter(
@@ -51,11 +59,12 @@ SIMPLE_FORMATTER = logging.Formatter(
 
 
 def cleanup_old_logs():
-    """清理超过保留天数的旧日志文件"""
+    """清理超过保留天数的旧日志文件（递归扫描 main/ 与 services/ 两层）"""
     try:
         cutoff_time = datetime.now() - timedelta(days=LOG_RETENTION_DAYS)
-        log_files = glob.glob(os.path.join(LOG_DIR, '*.log*'))
-        
+        # 递归匹配两层子目录下的所有日志（含轮转备份 .log.1 .log.2 ...）
+        log_files = glob.glob(os.path.join(LOG_DIR, '**', '*.log*'), recursive=True)
+
         removed_count = 0
         for file_path in log_files:
             try:
@@ -66,7 +75,7 @@ def cleanup_old_logs():
                     removed_count += 1
             except Exception as e:
                 print(f"清理日志文件失败 {file_path}: {e}")
-        
+
         if removed_count > 0:
             print(f"已清理 {removed_count} 个过期日志文件")
     except Exception as e:
@@ -87,22 +96,119 @@ def setup_logger(name: str, log_file: str, level=logging.INFO, formatter=None, m
     backup_count = backup_count or BACKUP_COUNT
     
     file_handler = RotatingFileHandler(
-        log_file, 
-        maxBytes=max_bytes, 
+        log_file,
+        maxBytes=max_bytes,
         backupCount=backup_count,
         encoding='utf-8'
     )
     file_handler.setLevel(level)
     file_handler.setFormatter(formatter or DETAILED_FORMATTER)
     logger.addHandler(file_handler)
-    
-    # 控制台处理器 - 只输出INFO及以上级别
-    console_handler = logging.StreamHandler(sys.stdout)
-    console_handler.setLevel(logging.INFO)
-    console_handler.setFormatter(formatter or DETAILED_FORMATTER)
-    logger.addHandler(console_handler)
-    
+
+    # 控制台处理器：仅在前台运行（stdout 是 tty）时启用。
+    # 用 start_server.sh（nohup 重定向 stdout 到 .log.stdout）时不启用，
+    # 避免业务日志同时写 app.log 和 app.log.stdout 造成重复。
+    if sys.stdout.isatty():
+        console_handler = logging.StreamHandler(sys.stdout)
+        console_handler.setLevel(logging.INFO)
+        console_handler.setFormatter(formatter or DETAILED_FORMATTER)
+        logger.addHandler(console_handler)
+
     return logger
+
+
+def setup_service_logger(name: str, log_file: str, level=logging.INFO,
+                         formatter=None, max_bytes=None, backup_count=None) -> logging.Logger:
+    """
+    子服务统一日志记录器。
+    与 setup_logger 的区别：
+      - 只添加 RotatingFileHandler（写文件），不加 StreamHandler。
+        避免与 start_server.sh 的 stdout 重定向撞同一文件导致轮转后 fd 错乱。
+        （shell 的 >> 只收未走 logger 的早期崩溃输出，写到独立的 .stdout 文件）
+      - propagate=False，不向根 logger 传播，避免重复记录到主进程 app.log。
+    """
+    logger = logging.getLogger(name)
+    logger.setLevel(level)
+
+    # 避免重复添加处理器
+    if logger.handlers:
+        return logger
+
+    max_bytes = max_bytes or MAX_LOG_SIZE
+    backup_count = backup_count or BACKUP_COUNT
+
+    file_handler = RotatingFileHandler(
+        log_file,
+        maxBytes=max_bytes,
+        backupCount=backup_count,
+        encoding='utf-8'
+    )
+    file_handler.setLevel(level)
+    file_handler.setFormatter(formatter or DETAILED_FORMATTER)
+    logger.addHandler(file_handler)
+
+    logger.propagate = False
+    return logger
+
+
+def get_uvicorn_log_config() -> dict:
+    """
+    返回 uvicorn 的 dictConfig 配置。
+    将 uvicorn / uvicorn.access / uvicorn.error 三个 logger 的输出接管到 main/app.log，
+    统一轮转与格式，消灭无轮转的 server.log（不再依赖 shell 重定向收 uvicorn 日志）。
+    用法：uvicorn.run(..., log_config=get_uvicorn_log_config())
+    """
+    return {
+        "version": 1,
+        "disable_existing_loggers": False,
+        "formatters": {
+            "default": {
+                "format": "%(asctime)s | %(levelname)-8s | %(name)-20s | %(message)s",
+                "datefmt": "%Y-%m-%d %H:%M:%S",
+            },
+            "access": {
+                "format": "%(asctime)s | %(levelname)-8s | uvicorn.access       | %(client_addr)s - \"%(request_line)s\" %(status_code)s",
+                "datefmt": "%Y-%m-%d %H:%M:%S",
+            },
+        },
+        "handlers": {
+            "app_file": {
+                "class": "logging.handlers.RotatingFileHandler",
+                "filename": APP_LOG,
+                "maxBytes": MAX_LOG_SIZE,
+                "backupCount": BACKUP_COUNT,
+                "encoding": "utf-8",
+                "formatter": "default",
+            },
+            # access 单独处理器，但写入独立文件，避免与 app_file 竞争同一文件的轮转
+            # （两个 RotatingFileHandler 指向同一文件会在轮转时互相错位/丢日志）。
+            "access_file": {
+                "class": "logging.handlers.RotatingFileHandler",
+                "filename": ACCESS_LOG,
+                "maxBytes": MAX_LOG_SIZE,
+                "backupCount": BACKUP_COUNT,
+                "encoding": "utf-8",
+                "formatter": "access",
+            },
+        },
+        "loggers": {
+            "uvicorn": {
+                "handlers": ["app_file"],
+                "level": "INFO",
+                "propagate": False,
+            },
+            "uvicorn.error": {
+                "handlers": ["app_file"],
+                "level": "INFO",
+                "propagate": False,
+            },
+            "uvicorn.access": {
+                "handlers": ["access_file"],
+                "level": "INFO",
+                "propagate": False,
+            },
+        },
+    }
 
 
 # 执行日志清理
@@ -325,5 +431,9 @@ __all__ = [
     'operation_logger',  # 兼容性
     'logger',
     'cleanup_old_logs',
-    'LOG_RETENTION_DAYS'
+    'LOG_RETENTION_DAYS',
+    'MAIN_LOG_DIR',
+    'SERVICES_LOG_DIR',
+    'setup_service_logger',
+    'get_uvicorn_log_config',
 ]

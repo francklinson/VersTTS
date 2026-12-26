@@ -157,7 +157,7 @@ async def asr_upload_file(audio: UploadFile = File(...)):
         audio_bytes = await audio.read()
 
         # 写入临时文件（保留原始扩展名以便 wenet 正确解码）
-        file_ext = os.path.splitext(audio.filename)[1].lower() or ".wav"
+        file_ext = os.path.splitext(audio.filename or "")[1].lower() or ".wav"
         with tempfile.NamedTemporaryFile(suffix=file_ext, delete=False) as tmp:
             tmp.write(audio_bytes)
             tmp_path = tmp.name
@@ -206,7 +206,7 @@ async def upload_speaker_audio(
 
     # 验证文件格式
     allowed_extensions = {'.wav', '.mp3', '.flac', '.ogg', '.m4a', '.webm'}
-    file_ext = os.path.splitext(audio.filename)[1].lower()
+    file_ext = os.path.splitext(audio.filename or "")[1].lower()
     if file_ext not in allowed_extensions:
         raise HTTPException(
             status_code=400,
@@ -267,6 +267,9 @@ async def upload_speaker_audio(
             "duration": duration
         }
 
+    except HTTPException:
+        # 评审 2567603 高危：内层 raise 的 400 不得被通用 except 改写为 500
+        raise
     except Exception as e:
         # 清理已保存的音频文件
         if 'audio_path' in locals() and os.path.exists(audio_path):

@@ -13,6 +13,7 @@ from fastapi import HTTPException
 from backend.logger_config import OperationLogger, system_logger
 from backend.config import models, ALGORITHM_PATHS, MODEL_PATHS, MODELS_DIR, ALGORITHMS_DIR
 from backend.core.model_manager import model_manager
+from backend.core.gpu_allocator import get_engine_local_index, get_engine_physical_gpu, load_lock
 
 
 def get_dotstts_model():
@@ -26,9 +27,15 @@ def get_dotstts_model():
         OperationLogger.log_model_load(display_name, "开始加载")
 
         # 添加 dots.tts 源码路径
-        dotstts_src = ALGORITHM_PATHS.get('dotstts') or os.path.join(ALGORITHMS_DIR, 'dotstts', 'src')
+        dotstts_src = ALGORITHM_PATHS.get('dotstts_src') or os.path.join(ALGORITHMS_DIR, 'dotstts', 'src')
         if dotstts_src not in sys.path:
             sys.path.insert(0, dotstts_src)
+
+        # dots.tts 部分依赖（torchdiffeq/langcodes/lingua-language-detector/WeTextProcessing）
+        # 若未装入 .venv，则从项目内 lib/dotstts_deps 加载
+        dotstts_deps = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'lib', 'dotstts_deps')
+        if os.path.isdir(dotstts_deps) and dotstts_deps not in sys.path:
+            sys.path.append(dotstts_deps)
 
         from dots_tts.runtime import DotsTtsRuntime
 
@@ -49,17 +56,26 @@ def get_dotstts_model():
 
         system_logger.info(f"【模型加载】dots.tts 模型路径: {model_path}")
 
+        # 多卡分配：dotstts 内部用 torch.device("cuda")（默认设备），
+        # 需通过 set_device 指定卡。set_device 是进程级全局状态，
+        # 并发加载会串台，故用 load_lock 串行化。
+        local_gpu = get_engine_local_index(key)
+        physical_gpu = get_engine_physical_gpu(key)
+        system_logger.info(f"【模型加载】{display_name} 使用设备 cuda:{local_gpu}（物理卡 {physical_gpu}）")
+
         # OOM 驱逐重试
         oom_retried = False
         while True:
             try:
-                models[key] = DotsTtsRuntime.from_pretrained(
-                    model_path,
-                    precision="bfloat16",
-                    optimize=True,
-                    max_generate_length=500,
-                    warmup_on_optimize=True,
-                )
+                with load_lock():
+                    if torch.cuda.is_available():
+                        torch.cuda.set_device(local_gpu)
+                    models[key] = DotsTtsRuntime.from_pretrained(
+                        model_path,
+                        precision="bfloat16",
+                        optimize=False,
+                        max_generate_length=500,
+                    )
                 break  # 加载成功，跳出循环
             except RuntimeError as e:
                 if ("CUDA" in str(e) or "out of memory" in str(e).lower()) and not oom_retried:

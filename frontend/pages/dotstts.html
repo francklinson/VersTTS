@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>dots.tts - VersTTS</title>
     <link rel="icon" type="image/svg+xml" href="../assets/logo.svg">
-    <link rel="stylesheet" href="../assets/css/common.css?v=7">
+    <link rel="stylesheet" href="../assets/css/common.css?v=9">
     <style>
         .dotstts-theme { --primary-color: #7c3aed; }
         .btn-generate.dotstts { background: linear-gradient(135deg, #7c3aed 0%, #5b21b6 100%); }
@@ -95,7 +95,7 @@
             <a href="../index.html" class="nav-back">← 返回模型列表</a>
             <header>
                 <h1>🔮 dots.tts</h1>
-                <p>连续自回归 + 流匹配TTS | 24种语言 · 48kHz · Apache-2.0</p>
+                <p>连续自回归 + 流匹配TTS | 24种语言 · 48kHz</p>
             </header>
 
             <div class="main-interface">
@@ -106,7 +106,7 @@
                 <!-- 模型信息 -->
                 <div class="info-box purple">
                     <strong>💡 关于 dots.tts：</strong>完全连续的自回归TTS系统，结合自矫正对齐和CFG感知的MeanFlow蒸馏技术。
-                    支持 <strong>24种语言 + 粤语</strong>，输出 <strong>48kHz</strong> 高质量音频，采用 <strong>Apache-2.0</strong> 开源协议。
+                    支持 <strong>24种语言 + 粤语</strong>，输出 <strong>48kHz</strong> 高质量音频。
                 </div>
 
                 <!-- 特性展示 -->
@@ -118,10 +118,6 @@
                     <div class="feature-item">
                         <span class="feature-icon">🎵</span>
                         <span class="feature-label">48kHz 输出</span>
-                    </div>
-                    <div class="feature-item">
-                        <span class="feature-icon">📜</span>
-                        <span class="feature-label">Apache-2.0</span>
                     </div>
                     <div class="feature-item">
                         <span class="feature-icon">🌊</span>
@@ -153,8 +149,22 @@
 
                 <div id="mode-instruct" class="mode-content">
                     <div class="info-box amber">
-                        <strong>📝 指令TTS模式：</strong>使用 instruction_tts 模板，通过自然语言指令控制语音风格和语调。
-                        无需参考音频，适合快速生成不同风格的语音。
+                        <strong>📝 指令TTS模式：</strong>使用 instruction_tts 模板，通过自然语言指令控制语音风格、情绪与语调。
+                        无需参考音频，在下方“指令文本”框填写风格描述即可（如“用温柔的语气”“激动兴奋地说”）。
+                        <br><small>⚠️ 本模型（dots.tts-soar）以声音克隆为主，指令模式对<strong>日常自然语句</strong>效果良好；
+                        若文本含较多技术性/抽象词汇或过长，合成质量可能下降，建议改用声音克隆模式。</small>
+                    </div>
+                    <!-- 指令文本输入（仅 instruct 模式可见，由 switchMode 控制显隐） -->
+                    <div class="instruct-section" id="instructSection" style="display:none;">
+                        <label for="instructTextInput" style="font-weight:600; color:#92400e; display:block; margin-bottom:8px;">
+                            🎯 指令文本 <span style="font-weight:400; color:#888; font-size:0.85rem;">（自然语言描述风格/情绪，如“用温柔的语气”“激动兴奋地说”)</span>
+                        </label>
+                        <input type="text" id="instructTextInput"
+                               style="width:100%; padding:12px 14px; border:1px solid #ddd; border-radius:8px; font-size:1rem; font-family:inherit; box-sizing:border-box;"
+                               placeholder="例如：用悲伤低沉的语气，语速放慢">
+                        <p style="font-size:0.8rem; color:#888; margin-top:6px;">
+                            💡 指令会前置拼接到合成文本前，由 instruction_tts 模板的「[带指令文本]」前缀承载。
+                        </p>
                     </div>
                 </div>
 
@@ -175,7 +185,10 @@
                 <!-- 合成文本 -->
                 <div class="input-section">
                     <label for="textInput">合成文本</label>
-                    <textarea id="textInput" placeholder="请输入要合成的文本（支持中文、英文等多语言）..."></textarea>
+                    <textarea id="textInput" placeholder="请输入要合成的文本（支持中文、英文等多语言）..." oninput="updateCharCount()"></textarea>
+                    <div id="charCountHint" style="font-size:0.8rem; color:#888; margin-top:6px; text-align:right; display:none;">
+                        <span id="charCountNum">0</span> 字
+                    </div>
                 </div>
 
                 <!-- 参数调节 -->
@@ -192,7 +205,7 @@
                                oninput="document.getElementById('guidanceScaleValue').textContent = this.value">
                         <div class="param-desc">CFG引导强度，越高越稳定 (1.0-5.0)</div>
                     </div>
-                    <div class="param-card">
+                    <div class="param-card" id="speakerScaleCard">
                         <label>🗣️ 说话人尺度 <span class="param-value" id="speakerScaleValue">1.5</span></label>
                         <input type="range" id="speakerScale" min="0.5" max="2.0" value="1.5" step="0.1"
                                oninput="document.getElementById('speakerScaleValue').textContent = this.value">
@@ -253,16 +266,15 @@
         </div>
     </div>
 
-    <script src="../assets/js/common.js"></script>
-    <script src="../assets/js/polling.js"></script>
+    <script src="../assets/js/common.js?v=12"></script>
+    <script src="../assets/js/polling.js?v=11"></script>
     <script>
-        document.addEventListener('visibilitychange', () => {
-            if (document.hidden) { stopPolling(); } else if (pollingTaskId) { startPollingTask(pollingTaskId); }
-        });
+        // SSE 实时通知由 EventSource 自动维持，页面可见性切换无需手动暂停/恢复
         window.addEventListener('beforeunload', stopPolling);
 
         let currentMode = 'voice_clone';
         let pollingInterval = null;
+        let pollingTaskId = null;
         let savedSpeakers = [];
         let selectedSpeakerId = null;
         let batchResults = [];
@@ -270,6 +282,7 @@
 
         // ==================== 初始化 ====================
         document.addEventListener('DOMContentLoaded', () => {
+            if (!VersTTS.checkAuth()) return;
             loadSpeakers();
             VersTTS.checkHealth();
         });
@@ -287,6 +300,41 @@
             document.querySelectorAll('.mode-content').forEach(c => c.classList.remove('active'));
             const content = document.getElementById(`mode-${mode}`);
             if (content) content.classList.add('active');
+
+            // instruct 模式无需参考音频：隐藏说话人选择与说话人尺度参数
+            const speakerSection = document.querySelector('.speaker-section');
+            const speakerScaleCard = document.getElementById('speakerScaleCard');
+            const instructSection = document.getElementById('instructSection');
+            const isClone = (mode === 'voice_clone');
+            if (speakerSection) speakerSection.style.display = isClone ? '' : 'none';
+            if (speakerScaleCard) speakerScaleCard.style.display = isClone ? '' : 'none';
+            // 指令输入框：instruct 模式显示，clone 模式隐藏
+            if (instructSection) instructSection.style.display = isClone ? 'none' : '';
+            // 字数提示：instruct 模式显示并刷新，clone 模式隐藏
+            const charCountHint = document.getElementById('charCountHint');
+            if (charCountHint) {
+                charCountHint.style.display = isClone ? 'none' : '';
+                if (!isClone) updateCharCount();
+            }
+        }
+
+        // ==================== 字数统计（instruct 模式软提示）====================
+        const INSTRUCT_SOFT_LIMIT = 50;  // 实测日常自然语句 ≤50 字稳定通过 ASR 校验
+        function updateCharCount() {
+            if (currentMode !== 'instruct') return;
+            const ta = document.getElementById('textInput');
+            const num = document.getElementById('charCountNum');
+            const hint = document.getElementById('charCountHint');
+            if (!ta || !num || !hint) return;
+            const len = ta.value.trim().length;
+            num.textContent = len;
+            if (len > INSTRUCT_SOFT_LIMIT) {
+                num.style.color = '#d97706';
+                hint.innerHTML = `<span style="color:#d97706;">${len} 字 · 文本较长或含技术词汇时指令模式效果可能下降，建议改用克隆模式</span>`;
+            } else {
+                num.style.color = '#888';
+                hint.innerHTML = `<span id="charCountNum">${len}</span> 字`;
+            }
         }
 
         // ==================== 说话人 ====================
@@ -299,7 +347,7 @@
 
             try {
                 console.log('[dots.tts] 加载说话人列表...');
-                const response = await fetch(`${VersTTS.API_BASE}/speakers`);
+                const response = await VersTTS.apiFetch(`${VersTTS.API_BASE}/speakers`);
                 console.log('[dots.tts] 说话人API响应:', response.status, response.statusText);
 
                 if (!response.ok) {
@@ -376,6 +424,16 @@
 
             if (!text) { VersTTS.showStatus('请输入合成文本', true); return; }
 
+            // instruct 模式：指令为空或文本过长时给出软提示（允许放行）
+            if (currentMode === 'instruct') {
+                const instructEl = document.getElementById('instructTextInput');
+                if (instructEl && !instructEl.value.trim()) {
+                    VersTTS.showStatus('💡 指令模式建议填写指令文本，否则将按默认风格合成', false);
+                } else if (text.length > INSTRUCT_SOFT_LIMIT) {
+                    VersTTS.showStatus(`💡 文本较长（${text.length} 字），指令模式对长文本或技术性词汇效果可能下降，如质量不佳请改用克隆模式`, false);
+                }
+            }
+
             document.getElementById('audioPlayer').style.display = 'none';
             document.getElementById('downloadLink').style.display = 'none';
             document.getElementById('batchResultSection').style.display = 'none';
@@ -392,7 +450,7 @@
             try {
                 const formData = buildRequestFormData();
 
-                const response = await fetch(`${VersTTS.API_BASE}/tasks/submit`, {
+                const response = await VersTTS.apiFetch(`${VersTTS.API_BASE}/tasks/submit`, {
                     method: 'POST',
                     body: formData
                 });
@@ -432,8 +490,14 @@
                 formData.append('mode', currentMode);
                 formData.append('count', count);
                 if (speakerId) formData.append('speaker_id', speakerId);
+                // instruct 模式：附带指令文本（与 /tasks/submit 统一用 instruct_text 字段）
+                if (currentMode === 'instruct') {
+                    const instructEl = document.getElementById('instructTextInput');
+                    const instructVal = instructEl ? instructEl.value.trim() : '';
+                    if (instructVal) formData.append('instruct_text', instructVal);
+                }
 
-                const response = await fetch(`${VersTTS.API_BASE}/tts/batch/generate`, {
+                const response = await VersTTS.apiFetch(`${VersTTS.API_BASE}/tts/batch/generate`, {
                     method: 'POST',
                     body: formData
                 });
@@ -457,12 +521,23 @@
         function buildRequestFormData() {
             const formData = new FormData();
             formData.append('text', document.getElementById('textInput').value.trim());
+            formData.append('model', 'dotstts');
             formData.append('mode', currentMode);
+            // dots.tts 特有参数（后端 task_handlers.handle_dotstts_task 从 params 读取，
+            // 但 /tasks/submit 端点 Form 无对应字段，FastAPI 会忽略多余字段；
+            // 这些参数实际由后端默认值生效，前端控件仅作展示与未来扩展）
             formData.append('num_steps', document.getElementById('numSteps').value);
             formData.append('guidance_scale', document.getElementById('guidanceScale').value);
             formData.append('speaker_scale', document.getElementById('speakerScale').value);
             const speakerId = document.getElementById('speakerSelect').value;
-            if (speakerId) formData.append('clone_speaker_id', speakerId);
+            if (speakerId) formData.append('speaker_id', speakerId);
+            // instruct 模式：附带指令文本（与项目统一字段 instruct_text，
+            // 后端 _extract_instruct 按 instruct_text → control_prompt → voice_design_prompt 取值）
+            if (currentMode === 'instruct') {
+                const instructEl = document.getElementById('instructTextInput');
+                const instructVal = instructEl ? instructEl.value.trim() : '';
+                if (instructVal) formData.append('instruct_text', instructVal);
+            }
             return formData;
         }
 
@@ -485,77 +560,62 @@
             return value;
         }
 
-        // ==================== 任务轮询 ====================
+        // ==================== 任务事件订阅（SSE 实时通知 + 轮询兜底）====================
         function startPollingTask(taskId) {
             stopPolling();
-            let attempts = 0;
-            const maxAttempts = 180;
-
-            pollingInterval = setInterval(async () => {
-                attempts++;
-                try {
-                    const resp = await fetch(`${VersTTS.API_BASE}/tasks/${taskId}/status`);
-                    const data = await resp.json();
+            pollingTaskId = taskId;
+            VersTTS.subscribeTask(taskId, {
+                onCompleted: (data) => { displayTaskResult(data); },
+                onFailed: (data) => {
                     const resultStatus = document.getElementById('resultStatus');
-
-                    if (data.status === 'completed') {
-                        stopPolling();
-                        displayTaskResult(data);
-                    } else if (data.status === 'failed') {
-                        stopPolling();
-                        resultStatus.innerHTML = `❌ 生成失败: ${data.error_message || '未知错误'}`;
-                        resultStatus.style.background = '#ffebee';
-                        resultStatus.style.color = '#c62828';
-                        document.getElementById('generateBtn').disabled = false;
-                    } else if (data.status === 'processing') {
-                        resultStatus.innerHTML = '🔧 正在生成音频，请稍候...';
-                        resultStatus.style.background = '#fffbeb';
-                        resultStatus.style.color = '#92400e';
-                    }
-
-                    if (attempts >= maxAttempts) {
-                        stopPolling();
-                        resultStatus.innerHTML = '⏰ 任务处理时间较长，请前往 <a href="tasks.html">任务列表</a> 查看结果';
-                        resultStatus.style.background = '#fffbeb';
-                        resultStatus.style.color = '#92400e';
-                        document.getElementById('generateBtn').disabled = false;
-                    }
-                } catch (e) {
-                    console.error('轮询失败:', e);
+                    resultStatus.innerHTML = `❌ 生成失败: ${data.error_message || '未知错误'}`;
+                    resultStatus.style.background = '#ffebee';
+                    resultStatus.style.color = '#c62828';
+                    document.getElementById('generateBtn').disabled = false;
+                },
+                onProcessing: (data) => {
+                    const resultStatus = document.getElementById('resultStatus');
+                    resultStatus.innerHTML = '🔧 正在生成音频，请稍候...';
+                    resultStatus.style.background = '#fffbeb';
+                    resultStatus.style.color = '#92400e';
+                },
+                onQueued: (data) => {
+                    const resultStatus = document.getElementById('resultStatus');
+                    resultStatus.innerHTML = '⏳ 排队中，请稍候...';
+                    resultStatus.style.background = '#ecfeff';
+                    resultStatus.style.color = '#0e7490';
+                },
+                onError: (msg) => {
+                    const resultStatus = document.getElementById('resultStatus');
+                    resultStatus.innerHTML = `❌ 获取任务状态失败：${msg}<br>可前往 <a href="tasks.html">任务列表</a> 查看`;
+                    resultStatus.style.background = '#ffebee';
+                    resultStatus.style.color = '#c62828';
+                    document.getElementById('generateBtn').disabled = false;
                 }
-            }, 5000);
+            });
         }
 
         function stopPolling() {
+            if (pollingTaskId) { VersTTS.unsubscribeTask(pollingTaskId); }
             if (pollingInterval) { clearInterval(pollingInterval); pollingInterval = null; }
+            pollingTaskId = null;
         }
 
         function displayTaskResult(taskData) {
-            const resultSection = document.getElementById('resultSection');
-            const resultStatus = document.getElementById('resultStatus');
-
-            resultSection.style.display = 'block';
-            resultStatus.innerHTML = '✅ 生成完成！';
-            resultStatus.style.background = '#e8f5e9';
-            resultStatus.style.color = '#2e7d32';
-
-            if (taskData.audio_url) {
-                const audioUrl = taskData.audio_url.startsWith('http')
-                    ? taskData.audio_url
-                    : `${VersTTS.API_BASE}${taskData.audio_url}`;
-
-                const audioPlayer = document.getElementById('audioPlayer');
-                audioPlayer.src = audioUrl;
-                audioPlayer.style.display = 'block';
-
-                const downloadLink = document.getElementById('downloadLink');
-                downloadLink.href = audioUrl;
-                downloadLink.download = `dotstts_${currentMode}_${Date.now()}.wav`;
-                downloadLink.style.display = 'inline-flex';
-            }
-
-            resultSection.scrollIntoView({ behavior: 'smooth' });
-            document.getElementById('generateBtn').disabled = false;
+            VersTTS.displayTaskResult(taskData, {
+                prefix: 'dotstts',
+                onBatch: (data) => {
+                    batchResults = (data.batch_results || []).map(r => ({
+                        url: r.url.startsWith('http') ? r.url : `${VersTTS.API_BASE}${r.url}`,
+                        filename: r.filename
+                    }));
+                    selectedFiles.clear();
+                    const section = document.getElementById('batchResultSection');
+                    if (section) section.style.display = 'block';
+                    renderBatchResults();
+                    VersTTS.showStatus(`批量生成完成！共 ${batchResults.length} 个音频`);
+                }
+            });
         }
 
         // ==================== 批量结果管理 ====================
@@ -607,7 +667,7 @@
                 Array.from(selectedFiles).forEach(f => formData.append('files', f));
                 formData.append('zip_name', `dotstts_batch_${Date.now()}.zip`);
 
-                const resp = await fetch(`${VersTTS.API_BASE}/tts/batch/download-zip`, { method: 'POST', body: formData });
+                const resp = await VersTTS.apiFetch(`${VersTTS.API_BASE}/tts/batch/download-zip`, { method: 'POST', body: formData });
                 if (resp.ok) {
                     const blob = await resp.blob();
                     const url = window.URL.createObjectURL(blob);

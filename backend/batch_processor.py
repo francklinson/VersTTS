@@ -9,16 +9,10 @@ import io
 import csv
 import json
 import zipfile
-import tempfile
-import asyncio
 from typing import List, Dict, Optional, Any
 from dataclasses import dataclass, asdict
 from datetime import datetime
-from pathlib import Path
 
-import soundfile as sf
-import numpy as np
-from fastapi import UploadFile
 
 
 @dataclass
@@ -167,13 +161,17 @@ class BatchProcessor:
         }
     
     def _generate_mapping(self, job: BatchJob) -> str:
-        """生成文件映射CSV"""
-        lines = ["id,audio_file,text"]
+        """生成文件映射CSV（评审 2567603 #174：手工拼接只转义了双引号，
+        文本含逗号/换行会破坏行结构——改用 csv 模块统一处理）"""
+        import csv as _csv
+        import io as _io
+        buf = _io.StringIO()
+        writer = _csv.writer(buf, lineterminator='\n')
+        writer.writerow(["id", "audio_file", "text"])
         for task in job.tasks:
             audio_file = f"audio_{task.id:04d}.wav" if task.audio_path else ""
-            text = task.text.replace('"', '""')  # CSV转义
-            lines.append(f'{task.id},"{audio_file}","{text}"')
-        return '\n'.join(lines)
+            writer.writerow([task.id, audio_file, task.text])
+        return buf.getvalue()
     
     def update_task_result(self, job_id: str, task_id: int, 
                           status: str, audio_path: Optional[str] = None,

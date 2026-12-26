@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>FireRedTTS2 - VersTTS</title>
     <link rel="icon" type="image/svg+xml" href="../assets/logo.svg">
-    <link rel="stylesheet" href="../assets/css/common.css?v=7">
+    <link rel="stylesheet" href="../assets/css/common.css?v=9">
     <style>
         .fireredtts-theme { --primary-color: #e91e63; }
         .btn-generate.fireredtts { background: linear-gradient(135deg, #e91e63 0%, #c2185b 100%); }
@@ -110,9 +110,19 @@
                     </div>
                 </div>
 
-                <button class="btn-generate fireredtts" id="generateBtn" onclick="generateTTS()">
+                <button class="btn-generate fireredtts" id="generateBtn" onclick="addToQueue()">
                     <span id="btnText">🎙️ 生成语音</span>
                 </button>
+
+                <!-- 批量生成 -->
+                <div class="batch-count-section" style="margin: 16px 0; padding: 15px; background: #fff3e0; border-radius: 8px; border-left: 4px solid #ff9800;">
+                    <label style="font-weight: 600; color: #e65100; display: block; margin-bottom: 10px;">🎲 批量生成数量</label>
+                    <input type="number" id="batchCount" value="10" min="2" max="100" style="padding: 8px; border: 1px solid #ddd; border-radius: 6px; width: 100px;">
+                    <p style="font-size: 0.85rem; color: #666; margin-top: 8px;">一次生成多个音频变体，提交后前往任务列表查看（2-100个）</p>
+                    <button class="btn-batch" id="batchGenerateBtn" onclick="batchGenerateTTS()" style="background: linear-gradient(135deg, #ff9800 0%, #f57c00 100%); color: white; padding: 12px 24px; border: none; border-radius: 8px; cursor: pointer; font-size: 1rem; margin-top: 10px;">
+                        <span id="batchBtnText">🎲 批量生成</span>
+                    </button>
+                </div>
 
                 <div id="resultSection" class="result-section" style="display: none;">
                     <h3>🎵 生成结果</h3>
@@ -123,7 +133,7 @@
         </div>
     </div>
 
-    <script src="../assets/js/common.js"></script>
+    <script src="../assets/js/common.js?v=12"></script>
     <script>
         let currentMode = 'clone';
         let selectedSpeakerId = null;
@@ -154,7 +164,7 @@
         // 加载说话人列表
         async function loadSpeakers() {
             try {
-                const response = await fetch(`${VersTTS.API_BASE}/speakers`);
+                const response = await VersTTS.apiFetch(`${VersTTS.API_BASE}/speakers`);
                 if (response.ok) {
                     const data = await response.json();
                     if (data.success) {
@@ -218,7 +228,11 @@
             return date.toLocaleDateString('zh-CN');
         }
 
-        async function generateTTS() {
+        // 当前正在轮询的任务ID
+        let pollingTaskId = null;
+
+        // 添加到任务队列（单条生成统一走任务队列，与 cosyvoice 等同构）
+        async function addToQueue() {
             const text = document.getElementById('textInput').value.trim();
             const temperature = document.getElementById('temperature').value;
             const topk = document.getElementById('topk').value;
@@ -233,31 +247,147 @@
                 return;
             }
 
-            const btn = document.getElementById('generateBtn');
-            const btnText = document.getElementById('btnText');
+            try {
+                const formData = new FormData();
+                formData.append('model', 'fireredtts');
+                formData.append('mode', currentMode);
+                formData.append('text', text);
+                formData.append('temperature', temperature);
+                formData.append('topk', topk);
+                if (currentMode === 'clone' && selectedSpeakerId) {
+                    formData.append('speaker_id', selectedSpeakerId);
+                }
+
+                const response = await VersTTS.apiFetch(`${VersTTS.API_BASE}/tasks/submit`, {
+                    method: 'POST',
+                    body: formData
+                });
+
+                const data = await response.json();
+
+                if (data.success) {
+                    const queueMsg = data.queue_position !== null && data.queue_position !== undefined
+                        ? ` (队列位置: ${data.queue_position + 1})` : '';
+                    VersTTS.showStatus(`已加入生成队列${queueMsg}，生成完成后将自动显示结果...`);
+                    // 开始轮询任务状态
+                    startPollingTask(data.task_id);
+                } else {
+                    throw new Error(data.message || '提交失败');
+                }
+            } catch (error) {
+                VersTTS.showStatus('提交任务失败: ' + error.message, true);
+            }
+        }
+
+        // 开始轮询任务状态
+        function startPollingTask(taskId) {
+            stopPollingTask();
+            pollingTaskId = taskId;
+
+            const resultSection = document.getElementById('resultSection');
+            const audioPlayer = document.getElementById('audioPlayer');
+            const downloadLink = document.getElementById('downloadLink');
+            if (audioPlayer) audioPlayer.style.display = 'none';
+            if (downloadLink) downloadLink.style.display = 'none';
+            resultSection.style.display = 'block';
+            let statusEl = document.getElementById('queueGenStatus');
+            if (!statusEl) {
+                statusEl = document.createElement('div');
+                statusEl.id = 'queueGenStatus';
+                statusEl.style.cssText = 'margin:10px 0;padding:12px 16px;background:#fce4ec;border-radius:8px;color:#880e4f;font-size:0.9rem;';
+                resultSection.insertBefore(statusEl, resultSection.children[1] || null);
+            }
+            statusEl.style.display = 'block';
+            statusEl.innerHTML = '⏳ 任务已提交到队列，正在等待执行...';
+            resultSection.scrollIntoView({ behavior: 'smooth' });
+
+            VersTTS.subscribeTask(taskId, {
+                onCompleted: (data) => { displayTaskResult(data); },
+                onFailed: (data) => {
+                    const el = document.getElementById('queueGenStatus');
+                    if (el) {
+                        // 用 textContent 渲染后端返回的错误消息，避免 innerHTML 注入风险
+                        el.textContent = '❌ 生成失败: ' + (data.error_message || '未知错误');
+                        el.style.background = '#ffebee';
+                        el.style.color = '#c62828';
+                    }
+                    VersTTS.showStatus('生成失败: ' + (data.error_message || ''), true);
+                },
+                onProcessing: (data) => {
+                    const el = document.getElementById('queueGenStatus');
+                    if (el) el.innerHTML = '🔧 正在生成音频，请稍候...';
+                },
+                onQueued: (data) => {
+                    const el = document.getElementById('queueGenStatus');
+                    if (el) el.innerHTML = '⏳ 任务已提交到队列，正在等待执行...';
+                },
+                onError: (msg) => {
+                    const el = document.getElementById('queueGenStatus');
+                    if (el) {
+                        el.innerHTML = `⚠️ 获取任务状态失败：${msg}`;
+                        el.style.background = '#ffebee';
+                        el.style.color = '#c62828';
+                    }
+                }
+            });
+        }
+
+        // 停止轮询（统一以 SSE 订阅为准）
+        function stopPollingTask() {
+            if (pollingTaskId) {
+                VersTTS.unsubscribeTask(pollingTaskId);
+                pollingTaskId = null;
+            }
+        }
+
+        // 展示任务结果
+        function displayTaskResult(taskData) {
+            // fireredtts 无批量结果容器，批量任务降级为状态文案提示
+            VersTTS.displayTaskResult(taskData, { prefix: 'fireredtts' });
+        }
+
+        // 批量生成（提交到任务队列）
+        async function batchGenerateTTS() {
+            const text = document.getElementById('textInput').value.trim();
+            const count = parseInt(document.getElementById('batchCount').value) || 10;
+
+            if (!text) { VersTTS.showStatus('请输入生成文本', true); return; }
+            if (count < 2 || count > 100) { VersTTS.showStatus('批量数量须为 2-100', true); return; }
+            if (currentMode === 'clone' && !selectedSpeakerId) {
+                VersTTS.showStatus('克隆模式请先选择说话人', true);
+                return;
+            }
+
+            const btn = document.getElementById('batchGenerateBtn');
+            const btnText = document.getElementById('batchBtnText');
             VersTTS.setButtonLoading(btn, btnText, true);
 
             try {
                 const formData = new FormData();
                 formData.append('text', text);
+                formData.append('model', 'fireredtts');
                 formData.append('mode', currentMode);
-                formData.append('temperature', temperature);
-                formData.append('topk', topk);
-
+                formData.append('count', count);
+                formData.append('temperature', document.getElementById('temperature').value);
+                formData.append('topk', document.getElementById('topk').value);
                 if (currentMode === 'clone') {
-                    formData.append('clone_speaker_id', selectedSpeakerId);
+                    formData.append('speaker_id', selectedSpeakerId);
                 }
 
-                const data = await VersTTS.postForm('/tts/fireredtts', formData);
+                const response = await VersTTS.apiFetch(`${VersTTS.API_BASE}/tts/batch/generate`, {
+                    method: 'POST',
+                    body: formData
+                });
+                const data = await response.json();
 
                 if (data.success) {
-                    VersTTS.showResult(data);
-                    VersTTS.showStatus('语音生成成功！');
+                    VersTTS.showStatus(`已提交批量生成任务到队列（数量: ${data.count || count}），请前往任务列表查看进度`);
+                    document.getElementById('resultSection').style.display = 'none';
                 } else {
-                    throw new Error(data.message || '生成失败');
+                    throw new Error(data.message || data.detail || '批量生成失败');
                 }
             } catch (error) {
-                VersTTS.showStatus('生成失败: ' + error.message, true);
+                VersTTS.showStatus('批量生成失败: ' + error.message, true);
             } finally {
                 VersTTS.setButtonLoading(btn, btnText, false);
             }

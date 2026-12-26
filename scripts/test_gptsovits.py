@@ -34,7 +34,8 @@ def test_speakers_api():
                 for spk in speakers:
                     print(f"  - {spk.get('name')} (ID: {spk.get('id')})")
                     print(f"    音频: {spk.get('audio_path')}")
-                    print(f"    参考文本: {spk.get('reference_text', '无')[:50]}...")
+                    _rt = spk.get('reference_text') or '无'
+                    print(f"    参考文本: {_rt[:50]}...")
                 return speakers
             else:
                 print(f"✗ 获取失败: {data.get('message')}")

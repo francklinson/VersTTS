@@ -19,6 +19,7 @@ einops>=0.7.0
 # ========== 音频处理 ==========
 librosa>=0.10.0
 soundfile>=0.12.0
+resampy>=0.4.2
 ffmpeg-python>=0.2.0
 pydub>=0.25.0
 audioread>=3.0.0
@@ -70,7 +71,7 @@ loguru>=0.7.0
 psutil>=5.9.0
 
 # ========== 开发工具 (可选) ==========
-# pytest>=8.0.0
+pytest>=8.0.0
 # black>=24.0.0
 # ruff>=0.2.0
 

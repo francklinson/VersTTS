@@ -80,9 +80,13 @@ def transcribe(audio_path: str) -> str:
         return ""
 
     try:
-        model = _get_asr_model()
-        # 串行化推理：wenet 单例可能非线程安全，并发 transcribe 会状态混乱
+        # 模型加载与推理都在锁内：避免多个并发线程同时进入 _get_asr_model()
+        # 各自看到 _asr_model is None 而重复执行重量级 load_model（wenet 模型体积大、
+        # 可能联网下载），造成重复加载与瞬时内存/显存激增。加载用同一把锁串行化，
+        # 后续请求命中已加载单例即直接推理。
         with _asr_lock:
+            model = _get_asr_model()
+            # wenet 单例可能非线程安全，并发 transcribe 会状态混乱
             result = model.transcribe(audio_path)
         text = result.text.strip() if result and result.text else ""
         if text:

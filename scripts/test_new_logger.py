@@ -53,7 +53,8 @@ print()
 # 测试 4: 检查日志文件
 print("4. 检查日志文件...")
 log_dir = os.path.join(PROJECT_ROOT, "logs")
-log_files = ["app.log", "audit.log", "server.log"]
+# 日志分层后：主进程日志在 logs/main/，子服务日志在 logs/services/
+log_files = ["main/app.log", "main/audit.log"]
 
 for log_file in log_files:
     log_path = os.path.join(log_dir, log_file)
@@ -69,10 +70,13 @@ print("测试完成！")
 print("=" * 60)
 print()
 print("日志文件说明:")
-print("  - app.log: 应用日志 (系统和操作日志合并)")
-print("  - audit.log: 审计日志 (安全相关)")
-print("  - server.log: Uvicorn服务器日志 (通过start_server.sh生成)")
+print("  - main/app.log: 应用日志 (系统/操作日志 + uvicorn 访问/错误日志)")
+print("  - main/audit.log: 审计日志 (安全相关)")
+print("  - services/<name>.log: 各子服务业务日志 (Python logger 轮转)")
+print("  - services/<name>.log.stdout: 子服务早期崩溃/import 输出 (shell 重定向)")
 print()
-print("当前日志文件位置:")
+print("当前主日志文件位置:")
 for log_file in log_files:
     print(f"  - {os.path.join(log_dir, log_file)}")
+print()
+print("聚合查看所有日志: ./tail-all.sh")

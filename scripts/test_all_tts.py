@@ -453,15 +453,6 @@ def main():
     total_passed = 0
     total_tests = 0
 
-    def count_results(r, prefix=""):
-        nonlocal total_passed, total_tests
-        if isinstance(r, dict):
-            for k, v in r.items():
-                count_results(v, f"{prefix}{k}.")
-        elif isinstance(r, bool):
-            total_tests += 1
-            if r:
-                total_passed += 1
 
     for category, items in results.items():
         print(f"\n  📂 {category}:")

@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TTS 天梯榜 - VersTTS</title>
+    <link rel="icon" type="image/svg+xml" href="../assets/logo.svg">
+    <link rel="stylesheet" href="../assets/css/common.css?v=9">
+    <style>
+        .lb-theme { --primary-color: #7c4dff; }
+        body { background: linear-gradient(135deg, #1a237e 0%, #311b92 50%, #4a148c 100%); min-height: 100vh; }
+
+        .lb-board {
+            background: white;
+            border-radius: 16px;
+            padding: 28px;
+            box-shadow: 0 8px 32px rgba(0,0,0,0.18);
+            margin-bottom: 28px;
+        }
+        .track-tabs { display: flex; gap: 10px; margin-bottom: 20px; flex-wrap: wrap; }
+        .track-tab {
+            padding: 10px 22px; border: 1px solid #d1c4e9; border-radius: 24px; cursor: pointer;
+            font-size: 0.95rem; color: #4527a0; background: white; transition: all 0.2s; font-weight: 500;
+        }
+        .track-tab.active { background: #7c4dff; color: white; border-color: #7c4dff; font-weight: 600; box-shadow: 0 4px 12px rgba(124,77,255,0.3); }
+
+        .rank-table { width: 100%; border-collapse: collapse; font-size: 0.92rem; }
+        .rank-table th {
+            background: #ede7f6; color: #4527a0; padding: 12px 10px; text-align: left;
+            font-weight: 600; white-space: nowrap; border-bottom: 2px solid #d1c4e9;
+        }
+        .rank-table td { padding: 12px 10px; border-bottom: 1px solid #f3eefb; vertical-align: middle; }
+        .rank-table tr:hover td { background: #faf8ff; }
+
+        .rank-badge {
+            display: inline-flex; align-items: center; justify-content: center;
+            width: 34px; height: 34px; border-radius: 50%; font-weight: 700; font-size: 0.95rem; color: white;
+        }
+        .rank-1 { background: linear-gradient(135deg, #ffd54f, #ffb300); box-shadow: 0 3px 8px rgba(255,179,0,0.4); }
+        .rank-2 { background: linear-gradient(135deg, #b0bec5, #78909c); box-shadow: 0 3px 8px rgba(120,144,156,0.4); }
+        .rank-3 { background: linear-gradient(135deg, #ffab91, #e64a19); box-shadow: 0 3px 8px rgba(230,74,25,0.35); }
+        .rank-n { background: #ede7f6; color: #5e35b1; }
+
+        .engine-cell { display: flex; align-items: center; gap: 10px; font-weight: 600; color: #311b92; }
+        .engine-cell .expand-btn {
+            background: none; border: none; color: #7c4dff; cursor: pointer; font-size: 0.85rem;
+            padding: 4px 8px; border-radius: 6px; white-space: nowrap;
+        }
+        .engine-cell .expand-btn:hover { background: #ede7f6; }
+
+        .metric-cell { font-variant-numeric: tabular-nums; }
+        .metric-good { color: #2e7d32; font-weight: 600; }
+        .metric-bad { color: #c62828; font-weight: 600; }
+        .metric-na { color: #bbb; }
+
+        .ok-badge {
+            display: inline-block; padding: 3px 10px; border-radius: 12px; font-size: 0.8rem; font-weight: 600;
+        }
+        .ok-full { background: #e8f5e9; color: #2e7d32; border: 1px solid #a5d6a7; }
+        .ok-part { background: #fff3e0; color: #e65100; border: 1px solid #ffcc80; }
+
+        .detail-rows td { background: #faf9ff; }
+        .detail-list { display: flex; flex-direction: column; gap: 8px; }
+        .detail-item { display: flex; align-items: center; gap: 12px; padding: 8px 10px; background: white; border: 1px solid #eee; border-radius: 8px; }
+        .detail-item .d-text { flex: 1; font-size: 0.85rem; color: #444; line-height: 1.45; }
+        .detail-item .d-metrics { font-size: 0.78rem; color: #7c4dff; white-space: nowrap; font-variant-numeric: tabular-nums; }
+        .detail-item audio { width: 220px; height: 32px; }
+
+        .notes-box { background: #f3eefb; border-left: 4px solid #7c4dff; padding: 14px 18px; border-radius: 0 10px 10px 0; font-size: 0.85rem; color: #4527a0; line-height: 1.8; margin-bottom: 24px; }
+        .meta-line { font-size: 0.85rem; color: #9575cd; margin-bottom: 18px; }
+        .loading { text-align: center; color: white; padding: 60px 0; font-size: 1.05rem; }
+    </style>
+</head>
+<body class="lb-theme">
+    <div class="sound-waves">
+        <div class="wave-bar"></div><div class="wave-bar"></div><div class="wave-bar"></div><div class="wave-bar"></div><div class="wave-bar"></div>
+        <div class="wave-bar"></div><div class="wave-bar"></div><div class="wave-bar"></div><div class="wave-bar"></div><div class="wave-bar"></div>
+    </div>
+
+    <div class="app-container">
+        <div class="header-actions">
+            <div class="health-status">
+                <div class="health-dot online" id="healthDot"></div>
+                <span id="healthText">在线</span>
+            </div>
+        </div>
+        <div class="container">
+            <a href="../index.html" class="nav-back">← 返回模型列表</a>
+            <header>
+                <h1>🏆 TTS 天梯榜</h1>
+                <p>随机生成看音质 · 克隆看相似度 + 音质</p>
+            </header>
+
+            <div class="notes-box" id="notesBox" style="display:none"></div>
+            <div class="meta-line" id="metaLine"></div>
+
+            <div class="track-tabs">
+                <button class="track-tab active" data-track="random" onclick="switchTrack('random')">🎧 赛道 A：随机生成（音质）</button>
+                <button class="track-tab" data-track="clone" onclick="switchTrack('clone')">🎭 赛道 B：克隆（相似度 + 音质）</button>
+            </div>
+
+            <div class="lb-board">
+                <div id="boardContent"><div class="loading">加载中…</div></div>
+            </div>
+        </div>
+    </div>
+
+    <script src="../assets/js/common.js?v=12"></script>
+    <script>
+        let SUMMARY = null;
+        let RECORDS = [];          // 当前展开引擎的明细缓存 {engineKey: rows}
+        let currentTrack = 'random';
+        let expandedEngine = null;
+
+        window.addEventListener('DOMContentLoaded', async () => {
+            if (!VersTTS.checkAuth()) return;
+            VersTTS.checkHealth();
+            await Promise.all([loadSummary(), loadAllRecords()]);
+        });
+
+        async function loadSummary() {
+            try {
+                const resp = await VersTTS.apiFetch(`${VersTTS.API_BASE}/leaderboard/summary`);
+                SUMMARY = await resp.json();
+                renderMeta();
+                renderNotes();
+                renderBoard();
+            } catch (e) {
+                document.getElementById('boardContent').innerHTML =
+                    `<div style="text-align:center;color:#c62828;padding:30px;">加载失败：${e.message || e}</div>`;
+            }
+        }
+
+        async function loadAllRecords() {
+            try {
+                const resp = await VersTTS.apiFetch(`${VersTTS.API_BASE}/leaderboard/records`);
+                RECORDS = (await resp.json()).records || [];
+                if (expandedEngine) renderBoard();
+            } catch (e) { /* 明细加载失败不阻塞主榜 */ }
+        }
+
+        function renderMeta() {
+            const parts = [];
+            if (SUMMARY.generated_at) parts.push(`评测时间：${SUMMARY.generated_at}`);
+            if (SUMMARY.texts && SUMMARY.texts.length) parts.push(`测试文本：${SUMMARY.texts.length} 条纯中文`);
+            parts.push(`样本总数：${SUMMARY.sample_total}`);
+            document.getElementById('metaLine').textContent = parts.join(' ｜ ');
+        }
+
+        function renderNotes() {
+            if (!SUMMARY.notes || !SUMMARY.notes.length) return;
+            const box = document.getElementById('notesBox');
+            box.style.display = '';
+            box.innerHTML = '<strong>指标说明</strong><br>' + SUMMARY.notes.map(n => `• ${n}`).join('<br>');
+        }
+
+        function switchTrack(track) {
+            currentTrack = track;
+            expandedEngine = null;
+            document.querySelectorAll('.track-tab').forEach(b =>
+                b.classList.toggle('active', b.dataset.track === track));
+            renderBoard();
+        }
+
+        // ---- 指标格式化：好/差着色 ----
+        const METRIC_DIR = { UTMOS: 'up', 'DNSMOS-OVRL': 'up', NISQA: 'up', TCF: 'up', WER: 'down' };
+        function fmtMetric(v, key, nd) {
+            if (v === null || v === undefined) return '<span class="metric-na">—</span>';
+            const dir = METRIC_DIR[key] || 'up';
+            let cls = '';
+            if (dir === 'up') cls = v >= 2 ? 'metric-good' : (v < 1 ? 'metric-bad' : '');
+            else cls = v <= 0.05 ? 'metric-good' : (v > 0.3 ? 'metric-bad' : '');
+            return `<span class="metric-cell ${cls}">${v.toFixed(nd)}</span>`;
+        }
+
+        function renderBoard() {
+            const box = document.getElementById('boardContent');
+            if (!SUMMARY) { box.innerHTML = '<div class="loading">加载中…</div>'; return; }
+            const rows = (SUMMARY.tracks || {})[currentTrack] || [];
+            if (!rows.length) { box.innerHTML = '<div style="text-align:center;color:#999;padding:30px;">该赛道暂无数据</div>'; return; }
+
+            const metricCols = currentTrack === 'clone'
+                ? ['TCF', 'UTMOS', 'DNSMOS-OVRL', 'NISQA', 'WER']
+                : ['UTMOS', 'DNSMOS-OVRL', 'NISQA', 'WER'];
+
+            let html = '<table class="rank-table"><thead><tr><th>排名</th><th>引擎</th>'
+                + metricCols.map(c => `<th>${c}${c === 'WER' ? ' ↓' : ' ↑'}</th>`).join('')
+                + '<th>耗时(s)</th><th>RTF</th><th>成功</th></tr></thead><tbody>';
+
+            for (const r of rows) {
+                const rankCls = r.rank <= 3 ? `rank-${r.rank}` : 'rank-n';
+                const okCls = r.failed > 0 ? 'ok-part' : 'ok-full';
+                html += `<tr>
+                    <td><span class="rank-badge ${rankCls}">${r.rank}</span></td>
+                    <td><span class="engine-cell">
+                        <button class="expand-btn" onclick="toggleDetail('${r.engine}')">${expandedEngine === r.engine ? '收起示例' : '试听示例'}</button>
+                        ${r.name}</span></td>
+                    ${metricCols.map(c => `<td>${fmtMetric((r.metrics || {})[c], c, c === 'WER' ? 4 : 2)}</td>`).join('')}
+                    <td class="metric-cell">${r.elapsed_s != null ? r.elapsed_s : '—'}</td>
+                    <td class="metric-cell">${r.rtf != null ? r.rtf : '—'}</td>
+                    <td><span class="ok-badge ${okCls}">${r.ok}/${r.ok + r.failed}</span></td>
+                </tr>`;
+                if (expandedEngine === r.engine) {
+                    html += `<tr class="detail-rows"><td colspan="${metricCols.length + 5}">
+                        <div class="detail-list" id="detail-${r.engine}"><em>加载示例中…</em></div>
+                    </td></tr>`;
+                }
+            }
+            html += '</tbody></table>';
+            box.innerHTML = html;
+
+            if (expandedEngine) fillDetail(expandedEngine);
+        }
+
+        function toggleDetail(engine) {
+            expandedEngine = expandedEngine === engine ? null : engine;
+            renderBoard();
+        }
+
+        async function fillDetail(engine) {
+            const el = document.getElementById(`detail-${engine}`);
+            if (!el) return;
+            let sub = RECORDS.filter(r => r.engine === engine && r.track === currentTrack && r.status === 'completed');
+            if (!sub.length) {
+                // 主缓存未就绪时按引擎拉一次
+                try {
+                    const resp = await VersTTS.apiFetch(`${VersTTS.API_BASE}/leaderboard/records?engine=${encodeURIComponent(engine)}&track=${currentTrack}&status=completed`);
+                    sub = (await resp.json()).records || [];
+                } catch (e) { sub = []; }
+            }
+            if (!sub.length) { el.innerHTML = '<em style="color:#999">暂无可用示例</em>'; return; }
+            // 每条测试文本取第一个样本展示
+            const seen = new Set();
+            const items = sub.filter(r => {
+                if (seen.has(r.text)) return false;
+                seen.add(r.text); return true;
+            }).slice(0, 10);
+
+            el.innerHTML = items.map(r => {
+                const m = r.mos || {};
+                const metrics = [
+                    currentTrack === 'clone' && m.tcf != null ? `TCF ${(+m.tcf).toFixed(3)}` : '',
+                    m.utmos ? `UTMOS ${(+m.utmos).toFixed(2)}` : '',
+                    m.OVRL ? `OVRL ${(+m.OVRL).toFixed(2)}` : '',
+                    m.wer != null ? `WER ${(+m.wer).toFixed(3)}` : '',
+                ].filter(Boolean).join(' · ');
+                return `<div class="detail-item">
+                    <div class="d-text">${r.text || ''}</div>
+                    <div class="d-metrics">${metrics}</div>
+                    ${r.audio_url ? `<audio controls preload="none" src="${VersTTS.API_BASE}${r.audio_url}"></audio>` : ''}
+                </div>`;
+            }).join('');
+        }
+    </script>
+</body>
+</html>

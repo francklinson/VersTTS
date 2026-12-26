@@ -17,6 +17,7 @@ from backend.models import TTSResponse
 from backend.engines import get_fireredtts2_model
 from backend.services import get_speaker_by_id
 from backend.core import audio_to_base64, cleanup_memory, log_gpu_memory_usage
+from backend.core.audio_utils import build_meaningful_filename
 
 router = APIRouter()
 
@@ -41,6 +42,10 @@ async def tts_fireredtts(
     """
     start_time = time.time()
     client_ip = request.client.host if request.client else "unknown"
+
+    # speaker 仅在 clone_speaker_id 分支内赋值，提前初始化避免其它分支（上传音频/random）
+    # 取值时 NameError；与 ref_path/final_ref_text 一致统一在函数顶部声明。
+    speaker = None
 
     try:
         OperationLogger.log_api_request("/tts/fireredtts", "POST", {
@@ -104,16 +109,12 @@ async def tts_fireredtts(
         # 按照GitHub示例，采样率为24000Hz
         sr = 24000
 
-        # 保存音频 - 使用有意义的文件名
-        import re
-        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-        text_summary = re.sub(r'[^\w一-鿿]', '', text[:8].strip()) or "audio"
-        speaker_part = ""
-        if speaker and speaker.get("name"):
-            clean_name = re.sub(r'[^\w一-鿿]', '', speaker.get("name", ""))[:6]
-            if clean_name:
-                speaker_part = f"_{clean_name}"
-        audio_path = os.path.join(OUTPUTS_DIR, f"fireredtts_{mode}{speaker_part}_{text_summary}_{timestamp}.wav")
+        # 保存音频 - 统一命名规则：model_mode_speaker_text_HHMMSS
+        _spk_name = speaker.get("name") if speaker else None
+        _filename = build_meaningful_filename(
+            "fireredtts", mode, text, speaker_name=_spk_name
+        )
+        audio_path = os.path.join(OUTPUTS_DIR, _filename)
 
         # 确保音频是torch tensor并移至CPU
         if hasattr(audio, 'cpu'):
@@ -122,9 +123,7 @@ async def tts_fireredtts(
         torchaudio.save(audio_path, audio, sr)
         system_logger.info(f"【FireRedTTS2】生成完成: {audio_path}")
 
-        # 清理临时文件（仅清理上传的临时文件，不清理说话人管理中的文件）
-        if ref_path and ref_path.startswith("uploads/") and os.path.exists(ref_path):
-            os.remove(ref_path)
+        # 清理临时文件已移入 finally（评审 2567603 #86：异常路径残留）
 
         # 清理显存 - 防止内存泄漏
         if torch.cuda.is_available():
@@ -162,3 +161,13 @@ async def tts_fireredtts(
         OperationLogger.log_tts_request("FireRedTTS2", text, {}, total_duration, f"失败: {str(e)}")
         system_logger.error(f"【FireRedTTS2】错误: {e}")
         raise HTTPException(status_code=500, detail=str(e))
+    finally:
+        # 评审 2567603 #86：上传的临时参考音频清理移入 finally——
+        # 推理抛异常时 uploads/ 不残留（不清理说话人管理中的文件）
+        if ref_path and ref_path.startswith("uploads/") and os.path.exists(ref_path):
+            try:
+                os.remove(ref_path)
+            except OSError:
+                pass
+
+

@@ -1,0 +1,251 @@
+# =====================================================================
+# VersTTS 服务目录（Catalog）—— 唯一事实源
+# --------------------------------------------------------------------
+# 设计文档: docs/unified_cluster_management_design.md（P1 阶段产出）
+# 校验器:  backend/tests/test_catalog.py（CI 门禁）
+#
+# 字段语义见附录 A。优先级约定（防 shell 空串坑）：
+#   环境变量显式设置且非空 > 目录声明值；空串视同未设置。
+#
+# 三方数据源对拍基准（2026-12-17 核实）：
+#   - backend/config.py HOST/PORT 常量
+#   - backend/core/service_supervisor.py WORKER_PORT_TABLE
+#   - services/*.py NEEDED_MB（见各服务 gpu.needed_mb 注释）
+#   - start_server.sh 各服务段（启动命令/env 注入）
+# =====================================================================
+
+defaults:
+  host: 127.0.0.1
+  python: .venv/bin/python
+  gpu_candidates:
+  - 0
+  - 1
+  - 2
+  - 3
+  - 4
+  - 5
+  - 6
+  - 7
+  idle_timeout: 900
+  heartbeat_interval: 60
+services:
+- id: omnivoice
+  kind: supervisor
+  script: services/omnivoice_service.py
+  port: 8300
+  worker_port: 8401
+  gpu:
+    needed_mb: 3000
+    preload: false
+  notes: 多语种克隆 TTS
+- id: pilottts
+  kind: supervisor
+  script: services/pilottts_service.py
+  port: 8302
+  worker_port: 8403
+  gpu:
+    needed_mb: 3000
+    preload: false
+  notes: PRELOAD_PILOTTS 别名兼容历史拼写
+- id: gptsovits
+  kind: supervisor
+  script: services/gptsovits_service.py
+  port: 8303
+  worker_port: 8404
+  gpu:
+    needed_mb: 4000
+    preload: false
+  notes: v5dev/v5turbo；参考音频相对路径坑已修
+- id: fishspeech
+  kind: supervisor
+  script: services/fishspeech_service.py
+  port: 8304
+  worker_port: 8405
+  gpu:
+    needed_mb: 17000
+    needed_mb_formula: 11264 + kv_mb + 3840 + 512 + 1024
+    preload: true
+  env:
+    FISHSPEECH_MAX_SEQ_LEN: ${FISHSPEECH_MAX_SEQ_LEN:-32768}
+  notes: 心跳字段三重错已修；KV 缓存可由 MAX_SEQ_LEN 下调
+- id: seedvc
+  kind: supervisor
+  script: services/seedvc_service.py
+  port: 8306
+  worker_port: 8406
+  gpu:
+    needed_mb: 3000
+    preload: false
+  notes: 语音转换
+- id: meanvc
+  kind: supervisor
+  script: services/meanvc_service.py
+  port: 8307
+  worker_port: 8407
+  gpu:
+    needed_mb: 2500
+    preload: false
+  notes: chunk_size=20 训练期绑定不可调；SV 双权重；训练任务 guard_unload
+- id: vevo
+  kind: supervisor
+  script: services/vevo_service.py
+  port: 8308
+  worker_port: 8408
+  gpu:
+    needed_mb: 4500
+    preload: false
+  notes: Vevo-Timbre 3.7GB RTF0.23；Amphion utils 遮蔽坑
+- id: sovits
+  kind: supervisor
+  script: services/sovits_service.py
+  port: 8309
+  worker_port: 8409
+  gpu:
+    needed_mb: 3000
+    preload: false
+  notes: 推理+训练；训练子进程 weights_only 坑已解
+- id: yue
+  kind: supervisor
+  script: services/yue_service.py
+  python: envs/YuE/.venv/bin/python
+  port: 8311
+  worker_port: 8411
+  gpu:
+    needed_mb: 10000
+    candidates:
+    - 6
+    preload: false
+  notes: 歌曲生成；cot 走 TaskRecord.mode
+- id: dasheng
+  kind: supervisor
+  script: services/dasheng_service.py
+  port: 8312
+  worker_port: 8412
+  gpu:
+    needed_mb: 10000
+    candidates:
+    - 6
+    preload: false
+  notes: 音效生成；t5+tokenizer 本地路径坑
+- id: voxcpm
+  kind: supervisor
+  script: services/voxcpm_service.py
+  port: 8313
+  worker_port: 8413
+  gpu:
+    needed_mb: 6000
+    preload: false
+  notes: 30 语种；推理 _infer_lock（StaticKVCache 非线程安全）
+- id: dotstts
+  kind: supervisor
+  script: services/dotstts_service.py
+  port: 8314
+  worker_port: 8414
+  gpu:
+    needed_mb: 8000
+    preload: false
+  notes: 指令模式由 instruction_tts 模板前缀承载
+- id: indextts
+  kind: supervisor
+  script: services/indextts_service.py
+  port: 8316
+  worker_port: 8416
+  gpu:
+    needed_mb: 3000
+    preload: false
+  notes: 子模型需绝对路径符号链接到 models/IndexTTS/
+- id: fcosyvoice
+  kind: supervisor
+  script: services/fcosyvoice_service.py
+  port: 8318
+  supervisor_port: 8319
+  worker_port: 8421
+  gpu:
+    needed_mb: 18000
+    preload: false
+  notes: supervisor 模式发源地；返回 WAV 字节非 audio_path；EngineCore 子进程 cmdline 是 VLLM::EngineCore
+- id: drama3
+  kind: sidecar
+  script: services/drama3_service.py
+  sidecar_port: 8320
+  port: 8321
+  worker_port: 8420
+  gpu:
+    needed_mb: 21000
+    aux_needed_mb: 9000
+    gpu_count: 2
+    preload: false
+  notes: 需两张空卡才能拉起
+- id: higgs
+  kind: sidecar
+  script: services/higgs_tts3_service.py
+  sidecar_port: 8324
+  port: 8325
+  gpu:
+    needed_mb: 21000
+    preload: false
+  notes: sgl-omni serve 由 supervisor 按需拉起；脚本名是 higgs_tts3_service.py 非约定式命名
+- id: acemusic
+  kind: retired
+  port: 8327
+  gpu:
+    needed_mb: 18000
+    preload: false
+  notes: ACE-Music Python 版已下架（2026-12-21 外部会话清理 26.7GB，commit 136a352）；CPP 版在 audiocpp
+    8390（模型 id acemusic）现役
+  rollback: records/deployment_guides/（Python 版权重 HF 可重取；CPP 版现役无需回滚）
+  sidecar_port: 8326
+- id: hojo
+  kind: retired
+  port: 8328
+  rollback: records/deployment_guides/
+  notes: 2026-12-21 下架（效果一般般）；权重 models/Hojo-TTS-Light-V2、venv envs/hojo-tts
+    已删，上游代码快照 algorithms/Hojo-TTS-Light-V2 已删；恢复指南 records/deployment_guides/hojo-tts-light-v2-deployment.md
+- id: audiocpp
+  kind: standalone
+  binary: /mnt/test/scripts/VersTTS/audiocpp-test/audiocpp_server
+  args:
+  - --config
+  - /mnt/test/scripts/VersTTS/audiocpp-test/server_full.json
+  port: 8390
+  heartbeat_adapter: proxy
+  gpu:
+    needed_mb: 0
+  notes: 47 模型 TTS 主实例（上游 github 0xShug0/audio.cpp）；start_server.sh start-audiocpp
+    拉起
+- id: cosyvoice
+  kind: retired
+  port: 8301
+  worker_port: 8402
+  rollback: records/deployment_guides/
+  notes: 权重已删（81G 下架计划内）；进程当时仍在跑——P1 拍板后处置
+- id: fireredtts3
+  kind: retired
+  port: 8305
+  worker_port: 8418
+  rollback: records/deployment_guides/
+  notes: 同上；选卡门槛 11000-12000 已无用
+- id: auk
+  kind: retired
+  port: 8310
+  worker_port: 8410
+  rollback: records/deployment_guides/
+  notes: 19 模式验收后下架；CPP 版在 audiocpp 内存活
+- id: breeze
+  kind: retired
+  port: 8317
+  worker_port: 8417
+  rollback: records/deployment_guides/
+  notes: qwen-tts 权重非商用限制
+- id: qwen3tts
+  kind: retired
+  port: 8315
+  worker_port: 8415
+  rollback: records/deployment_guides/
+  notes: VoiceDesign 峰值 3.5GB
+- id: mingtts
+  kind: retired
+  port: 8323
+  worker_port: 8419
+  rollback: records/deployment_guides/
+  notes: 唯一已停进程的下架引擎；男声日期文本空音频缺陷

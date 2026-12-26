@@ -6,7 +6,7 @@
 
 from typing import Optional, Dict, Any
 from pydantic import BaseModel
-from fastapi import APIRouter, HTTPException, Header
+from fastapi import APIRouter, Depends, HTTPException, Header, Request
 
 from backend.logger_config import system_logger
 from backend.core import (
@@ -15,6 +15,7 @@ from backend.core import (
     get_gpu_memory_info
 )
 from backend.task_queue import task_queue
+from backend.routers.auth import require_admin
 
 router = APIRouter()
 
@@ -130,7 +131,7 @@ def format_duration(seconds: float) -> str:
 
 
 @router.post("/queue/clear-completed")
-async def clear_completed_tasks():
+async def clear_completed_tasks(_: Request = Depends(require_admin)):
     """
     手动清理 7 天前的任务记录，并联动删除其音频文件（含批量结果各段）。
     不再有定时自动清理触发，此接口仅供手动调用。

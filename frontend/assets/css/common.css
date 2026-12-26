@@ -1953,3 +1953,47 @@ select:focus, input:focus {
 }
 
 /* 说话人管理样式结束 */
+
+/* ==================== 管理员 UI 显隐 ==================== */
+/* 配合 VersTTS.applyAdminVisibility(isAdmin)：默认隐藏 .admin-only，避免
+   _fetchMe 返回前闪现管理按钮；管理员时加 .admin-shown 类恢复原始 display。 */
+.admin-only {
+    display: none !important;
+}
+.admin-only.admin-shown {
+    display: revert !important;
+}
+/* 例外：弹窗类元素自带 .active 显隐机制，admin-shown 的 display:revert !important
+   会压过 .modal-overlay{display:none} 导致弹窗关不掉。此处针对 admin-only 弹窗
+   明确给出关闭/打开两种状态的 display，避免被 revert 干扰。 */
+.modal-overlay.admin-only:not(.active) {
+    display: none !important;
+}
+.modal-overlay.admin-only.active {
+    display: flex !important;
+}
+
+/* ===== 系统管理弹窗：各 GPU 服务占用图表 ===== */
+.gpu-occ-card {
+    padding: 12px;
+    background: #f8fafc;
+    border-radius: 10px;
+    border: 1px solid #e2e8f0;
+    margin-bottom: 10px;
+}
+.gpu-bar {
+    position: relative;
+    width: 100%;
+    height: 14px;
+    background: #f1f5f9;
+    border-radius: 7px;
+    overflow: hidden;
+}
+.gpu-bar-fill {
+    position: absolute;
+    top: 0;
+    left: 0;
+    height: 100%;
+    border-radius: 7px;
+    transition: width 0.3s ease;
+}
